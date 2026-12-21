@@ -158,11 +158,11 @@ public class RemnantAdvisorRulesTests
             new(0, [Tile(null)], GoldDetectionConfidence.None)
         ]);
         Assert.Equal(RemnantAction.CheckRunes, tracker.Evaluate(advisor, occluded, options, prices, 150m, t0.AddSeconds(6)).Action);
-        // After Liquid Verisium reroll into STILL garbage -> IGNORE / SKIP
+        // After Liquid Verisium reroll (even if the Blue socketed rune changed!) into STILL garbage -> IGNORE / SKIP
         var garbage2 = new LeagueWindowSnapshot(["1x Cheap C", "1x Cheap D"], t0.AddSeconds(8), RowRunes:
         [
-            new(0, [Tile("Cold", gold: true), Tile("Tidal", blue: true)], GoldDetectionConfidence.Confirmed),
-            new(1, [Tile("Life", gold: true), Tile("Tidal", blue: true)], GoldDetectionConfidence.Confirmed)
+            new(0, [Tile("Cold", gold: true), Tile("Arcane", blue: true)], GoldDetectionConfidence.Confirmed),
+            new(1, [Tile("Life", gold: true), Tile("Arcane", blue: true)], GoldDetectionConfidence.Confirmed)
         ]);
         var stillBad = tracker.Evaluate(advisor, garbage2, options, prices, 150m, t0.AddSeconds(8));
         Assert.Equal(RemnantAction.IgnoreRemnant, stillBad.Action);

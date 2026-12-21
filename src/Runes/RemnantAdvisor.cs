@@ -197,8 +197,7 @@ public sealed class RemnantAdvisor(RuneCatalog? catalog = null, ILogger<RemnantA
 /// <summary>Tracks Liquid Verisium rerolls across clicks on the same Remnant so garbage prompts reroll once, then run or ignore.</summary>
 public sealed class RemnantRerollTracker
 {
-    private static readonly TimeSpan RerollWindow = TimeSpan.FromSeconds(45);
-    private string? _remnantSignature;
+    private static readonly TimeSpan RerollWindow = TimeSpan.FromSeconds(25);
     private string? _pendingRerollRows;
     private string? _rerolledRows;
     private DateTimeOffset _updatedAt;
@@ -214,17 +213,15 @@ public sealed class RemnantRerollTracker
         if (!options.Enabled || rowRunes is null || rowRunes.Count == 0)
             return advisor.Evaluate(snapshot, options, chaosPrices, divineChaosValue, false);
 
-        var (sig, rowsSig) = BuildSignatures(rowRunes);
+        var rowsSig = BuildRowsSignature(rowRunes);
         if (string.IsNullOrEmpty(rowsSig))
             return advisor.Evaluate(snapshot, options, chaosPrices, divineChaosValue, false);
         // Never wipe reroll memory on a cursor-occluded or partially unread frame.
         if (rowRunes.Any(r => r.Tiles.Count > 0 && r.Tiles.Any(t => t.MatchKind != RuneMatchKind.Recognized || t.RuneName is null)))
             return advisor.Evaluate(snapshot, options, chaosPrices, divineChaosValue, false);
 
-        var expired = _remnantSignature is null || !string.Equals(_remnantSignature, sig, StringComparison.Ordinal) || (time - _updatedAt) > RerollWindow;
-        if (expired)
+        if ((time - _updatedAt) > RerollWindow)
         {
-            _remnantSignature = sig;
             _pendingRerollRows = null;
             _rerolledRows = null;
         }
@@ -245,7 +242,9 @@ public sealed class RemnantRerollTracker
         }
         else if (_pendingRerollRows is not null && !string.Equals(_pendingRerollRows, rowsSig, StringComparison.Ordinal))
         {
-            // Same Remnant signature with newly rolled runes -> Liquid Verisium reroll detected!
+            // Newly rolled runes within the reroll window -> Liquid Verisium reroll detected!
+            // Do not gate on BlueInscribed staying identical, because Liquid Verisium can reroll
+            // the Remnant's socketed rune too.
             alreadyRerolled = true;
             _rerolledRows = rowsSig;
             _pendingRerollRows = null;
@@ -263,12 +262,6 @@ public sealed class RemnantRerollTracker
         return advice;
     }
 
-    private static (string RemnantSig, string RowsSig) BuildSignatures(IReadOnlyList<RowRuneScanResult> rows)
-    {
-        var inscribed = rows.SelectMany(r => r.Tiles).Where(t => t.BorderKind == RuneBorderKind.BlueInscribed && t.RuneName is not null)
-            .Select(t => t.RuneName!).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(n => n, StringComparer.OrdinalIgnoreCase);
-        var remnantSig = string.Join(",", inscribed);
-        var rowsSig = string.Join(";", rows.Select(r => string.Join(",", r.Tiles.Select(t => t.RuneName ?? "?"))));
-        return (remnantSig, rowsSig);
-    }
+    private static string BuildRowsSignature(IReadOnlyList<RowRuneScanResult> rows) =>
+        string.Join(";", rows.Select(r => string.Join(",", r.Tiles.Select(t => t.RuneName ?? "?"))));
 }
