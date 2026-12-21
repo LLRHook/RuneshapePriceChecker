@@ -234,5 +234,18 @@ public class RemnantAdvisorRulesTests
             new(0, [Tile("Fire", gold: true), Tile("Volcanic", blue: true)], GoldDetectionConfidence.Confirmed)
         ]);
         Assert.Equal(RemnantAction.RerollLiquidVerisium, advisor.Evaluate(blueVolcGarbage, options, new Dictionary<int, decimal> { [0] = 1m }, 26m).Action);
+
+        // Soft-avoid 0.5 Div tax: clean wins if gap <= 0.5d (13c at 26c/div), soft-avoid wins if gap > 0.5d!
+        var tieSnap = new LeagueWindowSnapshot(["Soft Row", "Clean Row"], DateTimeOffset.UtcNow, RowRunes:
+        [
+            new(0, [Tile("Death", gold: true), Tile("Celestial")], GoldDetectionConfidence.Confirmed),
+            new(1, [Tile("Death", gold: true), Tile("Vision")], GoldDetectionConfidence.Confirmed)
+        ]);
+        // Gap = 10c (< 13c = 0.5d): clean wins!
+        Assert.Equal(1, advisor.Evaluate(tieSnap, options, new Dictionary<int, decimal> { [0] = 62m, [1] = 52m }, 26m).BestPickRowIndex);
+        // Gap = 13c (== 0.5d): clean wins tie!
+        Assert.Equal(1, advisor.Evaluate(tieSnap, options, new Dictionary<int, decimal> { [0] = 65m, [1] = 52m }, 26m).BestPickRowIndex);
+        // Gap = 26c (1.0d > 0.5d, e.g. 3d vs 2d): soft-avoid 3d wins!
+        Assert.Equal(0, advisor.Evaluate(tieSnap, options, new Dictionary<int, decimal> { [0] = 78m, [1] = 52m }, 26m).BestPickRowIndex);
     }
 }

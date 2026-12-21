@@ -13,6 +13,7 @@ public sealed class AdvisorOptions
     public bool MinimalBestOnly { get; set; }
     public string? HardAvoidRunes { get; set; } = "Bloodletting";
     public decimal MinKeepDropChaos { get; set; } = 2m;
+    public decimal SoftAvoidPenaltyDivines { get; set; } = 0.5m;
     public Dictionary<string, string>? RuneTiers { get; set; }
     public string? CarryPriority { get; set; } = "Opulent,Power,Death,Bond,Oath,Soul,Time";
 }

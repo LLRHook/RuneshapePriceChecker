@@ -111,9 +111,11 @@ public sealed class RemnantAdvisor(RuneCatalog? catalog = null, ILogger<RemnantA
 
         var divRate = divineChaosValue is > 0m ? divineChaosValue.Value : 0m;
         var minDropChaos = options.MinKeepDropChaos > 0m ? options.MinKeepDropChaos : 2m;
+        var softPenaltyChaos = divRate > 0m && options.SoftAvoidPenaltyDivines > 0m ? divRate * options.SoftAvoidPenaltyDivines : 0m;
         decimal ChaosOf(RowRuneAdvice a) => chaosPrices?.GetValueOrDefault(a.RowIndex) ?? 0m;
         bool IsWorthRunningDrop(RowRuneAdvice a) => ChaosOf(a) > minDropChaos;
         int SoftPenalty(RowRuneAdvice a) => softAvoidByRow.ContainsKey(a.RowIndex) ? 1 : 0;
+        decimal EffectiveChaos(RowRuneAdvice a) => ChaosOf(a) - (softAvoidByRow.ContainsKey(a.RowIndex) ? softPenaltyChaos : 0m);
         string RewardLabel(RowRuneAdvice a) => a.RowIndex >= 0 && a.RowIndex < snapshot.ItemNames.Count && !string.IsNullOrWhiteSpace(snapshot.ItemNames[a.RowIndex]) ? snapshot.ItemNames[a.RowIndex] : $"Row {a.RowIndex + 1}";
         string FormatChaos(decimal chaos)
         {
@@ -131,15 +133,19 @@ public sealed class RemnantAdvisor(RuneCatalog? catalog = null, ILogger<RemnantA
         // Decision hierarchy: always prioritize passing on an S-tier rune first;
         // otherwise any runnable drop > MinKeepDropChaos (default 2c) is worth running;
         // otherwise garbage (reroll once with Liquid Verisium, then ignore).
+        // A one-time soft-avoid pays a SoftAvoidPenaltyDivines (default 0.5d) tax when comparing options,
+        // so you skip soft-avoid when clean is within 0.5d, but never give up > 0.5d to dodge it.
         var bestCarry = runnable.Where(a => a.Verdict is RowVerdict.CarryS or RowVerdict.HasCarryS)
             .OrderBy(a => a.Verdict == RowVerdict.CarryS ? 0 : 1)
             .ThenBy(a => a.CarryRank ?? int.MaxValue)
-            .ThenByDescending(ChaosOf)
+            .ThenByDescending(EffectiveChaos)
             .ThenBy(SoftPenalty)
+            .ThenByDescending(ChaosOf)
             .ThenBy(a => a.RowIndex).FirstOrDefault();
         var bestDrop = runnable.Where(IsWorthRunningDrop)
-            .OrderByDescending(ChaosOf)
+            .OrderByDescending(EffectiveChaos)
             .ThenBy(SoftPenalty)
+            .ThenByDescending(ChaosOf)
             .ThenBy(a => a.RowIndex).FirstOrDefault();
 
         RowRuneAdvice? best = null;
