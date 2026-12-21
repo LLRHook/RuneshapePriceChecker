@@ -93,6 +93,7 @@
     <Compile Remove="src\Startup\ForkInfo.cs" />
     <Compile Remove="src\Configuration\AdvisorOptions.cs" />
     <Compile Remove="src\Runes\RuneCatalog.cs" />
+    <Compile Remove="src\Runes\AdvisorBuildPresets.cs" />
     <Compile Remove="scripts\**\*.cs" />
     <Compile Remove="tests\**\*.cs" />
     <Compile Remove="src\Updater\**\*.cs" />

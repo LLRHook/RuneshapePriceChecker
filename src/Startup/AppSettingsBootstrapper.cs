@@ -17,6 +17,7 @@ public static class AppSettingsBootstrapper
       "ExperimentalGoldBorderDetection": true,
       "AllowOneTimeSoftAvoid": true,
       "MinimalBestOnly": true,
+      "BuildPreset": "phys-leech",
       "HardAvoidRunes": "Bloodletting",
       "MinKeepDropChaos": 2,
       "SoftAvoidPenaltyDivines": 0.5,

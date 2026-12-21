@@ -10,10 +10,13 @@ Open any Remnant and it instantly reads every **rune glyph**, **gold carry-forwa
   - **Green/Gold `◀ PICK` highlight bar** directly beside the single winning row — no cluttered badges on the other rows.
   - **Purple `REROLL (Liquid Verisium)` banner** when a Remnant is garbage (`<= 2c` and no S-tier carry).
   - **Automatic Reroll Detection:** Apply Liquid Verisium and click the Remnant again — it reads the new roll and tells you either **`◀ REROLLED PICK`** or red **`IGNORE / SKIP REMNANT`**.
-- **Smart Decision Logic (fully customizable in Settings, no JSON needed):**
+- **1-Click Build Selector + Clickable Hard-Avoid Chips (no JSON editing):**
+  - Choose from **8 curated PoE2 build archetypes** right in Settings (`Phys Melee / Cyclone (Leech)`, `Armour Tank / Slam`, `Life Regen Tank`, `Chaos Inoculation / ES`, `Ranged Elemental`, `Minion / Summoner`, `Chaos / Poison / Curse`, `Strict Safe / Hardcore`) to automatically curate which runes are **Hard Avoid (never run)** vs **1x Soft Avoid** vs **Safe**.
+  - Click any hazard rune chip (`Bloodletting`, `Volcanic`, `Celestial`, `Toxic`, `Cyclonic`, `Electrocuting`, `Vision`, `Life`, etc. — hover for exact PoE2 mod effect) to customize your build in 2 seconds, or expand **Customize More** to tweak all 33 runes and carry priority order.
+- **Smart Decision Logic:**
   - **Prioritizes carrying S-tier Power Runes first** (`Opulent > Power > Death > Bond > Oath > Soul > Time`), tie-breaking by live Chaos value.
   - **2 Chaos keep floor** when there's no S-tier carry (drops `> 2c` are highlighted to run instead of wasting Liquid Verisium).
-  - **Hard-Brick vs 1x Soft-Avoid (`0.5 Div` tax):** Never runs **Bloodletting** (or carries any Avoid rune in a gold slot). Tolerates 1x non-carried soft-avoid (`Volcanic`, `Celestial`, etc.) for S-tier carries or drops, applying a **`0.5 Div` tax** so clean rows win if within `0.5d` while never giving up `> 0.5d` (e.g. `3d` vs `2d`) to dodge a one-time mod.
+  - **Hard-Brick vs 1x Soft-Avoid (`0.5 Div` tax):** Never runs your build's Hard Avoid runes (e.g. **Bloodletting** for leech builds) or carries any Avoid rune in a gold slot. Tolerates 1x non-carried soft-avoid for S-tier carries or drops, applying a **`0.5 Div` tax** so clean rows win if within `0.5d` while never giving up `> 0.5d` (e.g. `3d` vs `2d`) to dodge a one-time mod.
 - **Live `poe.ninja` Chaos Pricing:** Uses `poe.ninja` in Chaos out of the box (plus a low-volume guard against stale `poe2scout` price-fixes).
 - **10x+ Faster Open / Close:** Instant 1-frame hide when closing a Remnant, SIMD glyph correlation, parallel row scanning, and parallel direct-buffer Windows OCR (~25 ms scan).
 

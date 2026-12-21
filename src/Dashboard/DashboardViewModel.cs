@@ -36,6 +36,13 @@ public sealed class DashboardViewModel(string configPath)
         (priority[index], priority[target]) = (priority[target], priority[index]);
         Advisor.CarryPriority = string.Join(",", priority);
     }
+    public void ApplyBuildPreset(string presetId)
+    {
+        if (AdvisorBuildPresets.Find(presetId) is { } preset)
+            AdvisorBuildPresets.ApplyTo(Advisor, preset);
+    }
+    public void ToggleHardAvoidRune(string runeName, bool isHardAvoid) =>
+        AdvisorBuildPresets.ToggleHardAvoid(Advisor, runeName, isHardAvoid);
     public void ResetAdvisorPreset() => Advisor = new AdvisorOptions();
 
     public ObservableCollection<LogEntryViewModel> LogEntries { get; } = [];

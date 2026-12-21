@@ -481,7 +481,6 @@ public sealed partial class DashboardWindow : Window
             _vm.Advisor.MinKeepDropChaos = minDrop;
         if (decimal.TryParse(SoftAvoidTaxBox.Text, NumberStyles.Any, CultureInfo.InvariantCulture, out var softTax) && softTax >= 0m)
             _vm.Advisor.SoftAvoidPenaltyDivines = softTax;
-        _vm.Advisor.HardAvoidRunes = HardAvoidRunesBox.Text?.Trim() ?? "";
         _vm.DebugOverlay = DebugOverlayCheck.IsChecked == true;
         foreach (var checkbox in DebugOverlayElementsPanel.Children.OfType<CheckBox>())
             if (checkbox.Tag is string key) _vm.DebugOverlayElements[key] = checkbox.IsChecked == true;
@@ -2275,7 +2274,8 @@ public sealed partial class DashboardWindow : Window
                 if (checkbox.Tag is string key) checkbox.IsChecked = (bool?)typeof(AdvisorOptions).GetProperty(key)?.GetValue(_vm.Advisor);
             MinDropChaosBox.Text = _vm.Advisor.MinKeepDropChaos.ToString("0.##", CultureInfo.InvariantCulture);
             SoftAvoidTaxBox.Text = _vm.Advisor.SoftAvoidPenaltyDivines.ToString("0.##", CultureInfo.InvariantCulture);
-            HardAvoidRunesBox.Text = _vm.Advisor.HardAvoidRunes ?? "";
+            RefreshBuildPresetUi();
+            RefreshHardAvoidChips();
             RefreshAdvisorPriority();
             AdvisorTierPanel.Children.Clear();
             var tiers = RuneCatalog.Default.ResolveTiers(_vm.Advisor);
@@ -2318,17 +2318,82 @@ public sealed partial class DashboardWindow : Window
             AdvisorPriorityPanel.Children.Add(row);
         }
     }
+    private void RefreshBuildPresetUi()
+    {
+        if (BuildPresetCombo.Items.Count == 0)
+        {
+            foreach (var preset in AdvisorBuildPresets.All)
+                _ = BuildPresetCombo.Items.Add(new ComboBoxItem { Content = preset.Name, Tag = preset.Id });
+            _ = BuildPresetCombo.Items.Add(new ComboBoxItem { Content = "Custom (Manual)", Tag = AdvisorBuildPresets.CustomPresetId });
+        }
+        var currentId = _vm.Advisor.BuildPreset ?? AdvisorBuildPresets.CustomPresetId;
+        var matched = BuildPresetCombo.Items.OfType<ComboBoxItem>()
+            .FirstOrDefault(item => string.Equals(item.Tag as string, currentId, StringComparison.OrdinalIgnoreCase))
+            ?? BuildPresetCombo.Items.OfType<ComboBoxItem>().Last();
+        BuildPresetCombo.SelectedItem = matched;
+        var activePreset = AdvisorBuildPresets.Find(currentId);
+        BuildPresetSummaryText.Text = activePreset?.Summary
+            ?? "Custom build rules — toggle any Hard Avoid chips below or expand Customize More for all 33 runes.";
+    }
+
+    private void RefreshHardAvoidChips()
+    {
+        HardAvoidChipsPanel.Children.Clear();
+        var hardSet = AdvisorBuildPresets.ParseHardAvoidSet(_vm.Advisor.HardAvoidRunes);
+        var activeFill = new SolidColorBrush(System.Windows.Media.Color.FromRgb(185, 28, 28));
+        var activeBorder = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 92, 92));
+        var idleFill = new SolidColorBrush(System.Windows.Media.Color.FromRgb(30, 41, 59));
+        var idleBorder = new SolidColorBrush(System.Windows.Media.Color.FromRgb(71, 85, 105));
+        foreach (var (name, danger) in AdvisorBuildPresets.QuickHazardRunes)
+        {
+            var isHard = hardSet.Contains(name);
+            var chip = new System.Windows.Controls.Primitives.ToggleButton
+            {
+                Content = isHard ? $"X {name}" : name,
+                IsChecked = isHard,
+                Margin = new Thickness(0, 0, 6, 6),
+                Padding = new Thickness(8, 3, 8, 3),
+                FontSize = 11.5,
+                FontWeight = isHard ? FontWeights.SemiBold : FontWeights.Normal,
+                Foreground = isHard ? Brushes.White : Brushes.LightGray,
+                Background = isHard ? activeFill : idleFill,
+                BorderBrush = isHard ? activeBorder : idleBorder,
+                BorderThickness = new Thickness(1.5),
+                ToolTip = $"{name}: {danger}\nClick to toggle Hard Avoid (never run)."
+            };
+            chip.Click += (_, _) =>
+            {
+                if (_loading) return;
+                _vm.ToggleHardAvoidRune(name, chip.IsChecked == true);
+                RefreshAdvisorUi();
+                QueueAutoSave();
+            };
+            HardAvoidChipsPanel.Children.Add(chip);
+        }
+    }
+
+    private void BuildPresetCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading) return;
+        if (BuildPresetCombo.SelectedItem is ComboBoxItem item && item.Tag is string id && id != AdvisorBuildPresets.CustomPresetId)
+        {
+            _vm.ApplyBuildPreset(id);
+            RefreshAdvisorUi();
+            QueueAutoSave();
+        }
+    }
+
     private void ApplyAutopilotPreset_Click(object sender, RoutedEventArgs e)
     {
         _vm.Advisor.Enabled = true;
         _vm.Advisor.MinimalBestOnly = true;
-        _vm.Advisor.AllowOneTimeSoftAvoid = true;
-        _vm.Advisor.HardAvoidRunes = "Bloodletting";
         _vm.Advisor.MinKeepDropChaos = 2m;
         _vm.Advisor.SoftAvoidPenaltyDivines = 0.5m;
         _vm.Advisor.ShowRemnantBanner = true;
         _vm.Advisor.ShowBestPick = true;
         _vm.Advisor.ExperimentalGoldBorderDetection = true;
+        if (AdvisorBuildPresets.Find(_vm.Advisor.BuildPreset) is null)
+            _vm.ApplyBuildPreset("phys-leech");
         _vm.PricingSource = "poe.ninja";
         _vm.DisplayCurrency = "chaos";
         var wasLoading = _loading; _loading = true;

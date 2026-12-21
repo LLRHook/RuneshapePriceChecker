@@ -51,4 +51,46 @@ public class AdvisorSettingsTests
         }
         finally { Directory.Delete(dir, true); }
     }
+    [Fact]
+    public void BuildPresetsAndHardAvoidToggleCurateRulesCleanly()
+    {
+        var catalog = RuneCatalog.Default;
+        foreach (var preset in AdvisorBuildPresets.All)
+        {
+            foreach (var name in preset.HardAvoidRunes.Concat(preset.SoftAvoidRunes).Concat(preset.SafeOverrideRunes))
+                Assert.NotNull(catalog.Find(name));
+        }
+        foreach (var (name, _) in AdvisorBuildPresets.QuickHazardRunes)
+            Assert.NotNull(catalog.Find(name));
+
+        var dir = Path.Combine(Path.GetTempPath(), "advisor-presets-" + Guid.NewGuid()); Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "appsettings.json");
+        try
+        {
+            var vm = new DashboardViewModel(path);
+            vm.ApplyBuildPreset("ci-es");
+            Assert.Equal("ci-es", vm.Advisor.BuildPreset);
+            Assert.True(vm.Advisor.AllowOneTimeSoftAvoid);
+            Assert.Contains("Volcanic", vm.Advisor.HardAvoidRunes);
+            Assert.Contains("Bloodletting", vm.Advisor.HardAvoidRunes);
+            Assert.Equal(RuneTier.Fine, catalog.ResolveTiers(vm.Advisor)["Toxic"]);
+
+            vm.ToggleHardAvoidRune("Vision", true);
+            Assert.Equal(AdvisorBuildPresets.CustomPresetId, vm.Advisor.BuildPreset);
+            Assert.Contains("Vision", vm.Advisor.HardAvoidRunes);
+            Assert.Equal(RuneTier.Avoid, catalog.ResolveTiers(vm.Advisor)["Vision"]);
+
+            vm.ToggleHardAvoidRune("Volcanic", false);
+            Assert.DoesNotContain("Volcanic", vm.Advisor.HardAvoidRunes);
+
+            Assert.Null(vm.SaveSettings());
+            var loaded = new DashboardViewModel(path); loaded.LoadSettings();
+            Assert.Equal(vm.Advisor.HardAvoidRunes, loaded.Advisor.HardAvoidRunes);
+            Assert.Equal(AdvisorBuildPresets.CustomPresetId, loaded.Advisor.BuildPreset);
+
+            vm.ApplyBuildPreset("hc-strict");
+            Assert.False(vm.Advisor.AllowOneTimeSoftAvoid);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

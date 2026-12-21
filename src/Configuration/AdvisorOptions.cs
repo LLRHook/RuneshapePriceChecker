@@ -11,6 +11,7 @@ public sealed class AdvisorOptions
     public bool ExperimentalGoldBorderDetection { get; set; } = true;
     public bool AllowOneTimeSoftAvoid { get; set; }
     public bool MinimalBestOnly { get; set; }
+    public string? BuildPreset { get; set; } = "phys-leech";
     public string? HardAvoidRunes { get; set; } = "Bloodletting";
     public decimal MinKeepDropChaos { get; set; } = 2m;
     public decimal SoftAvoidPenaltyDivines { get; set; } = 0.5m;
