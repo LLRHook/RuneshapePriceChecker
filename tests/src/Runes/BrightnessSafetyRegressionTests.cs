@@ -135,4 +135,45 @@ public class BrightnessSafetyRegressionTests(ITestOutputHelper output)
             }
         }
     }
+    [Theory] [InlineData(1080)] [InlineData(1440)] [InlineData(2160)]
+    public void LargeDarkCoverOver75To90PercentOfSlotsNeverProducesGreen(int h)
+    {
+        using var src=Example(); var orig=Locate(src,1080);
+        using var opulent=src.Clone(orig[4].Tiles[3].Bounds,src.PixelFormat);
+        using var avoid=src.Clone(orig[4].Tiles[1].Bounds,src.PixelFormat);
+        var u=h/1080.0;
+        var colors=new[]{Color.FromArgb(10,10,12),Color.FromArgb(15,12,8),Color.FromArgb(30,22,14),Color.FromArgb(60,45,30)};
+        foreach(var tileCount in new[]{2,3,4})
+        {
+            foreach(var rowCount in new[]{1,2,8})
+            {
+                using var panel=Example();
+                using(var g=Graphics.FromImage(panel))
+                {
+                    for(var r=0;r<rowCount;r++)
+                    {
+                        var y=orig[r].Tiles[0].Bounds.Y;
+                        // Clear row tile area to uniform parchment first, then place (tileCount-1) Opulent + 1 trailing Avoid
+                        using(var bg=new SolidBrush(Color.FromArgb(165,146,112))) g.FillRectangle(bg,0,y-2,panel.Width,orig[r].Tiles[0].Bounds.Height+4);
+                        for(var c=0;c<tileCount;c++) g.DrawImage(c==tileCount-1?avoid:opulent,new Rectangle((int)Math.Round(5+c*40.4),y,33,33));
+                    }
+                }
+                var centers=Centers.Take(rowCount).Select(y=>(int)Math.Round(y*u)).ToArray();
+                foreach(var color in colors)
+                {
+                    foreach(var rightX in new[]{(int)Math.Round(400*u), (int)Math.Round(panel.Width*u)})
+                    {
+                        using var image=Transform(panel,h,0);
+                        var coverX=(int)Math.Round((5+(tileCount-1)*40.4-2)*u);
+                        using(var g=Graphics.FromImage(image)) using(var br=new SolidBrush(color))
+                            g.FillRectangle(br,coverX,0,Math.Max(1,rightX-coverX),image.Height);
+                        var located=new RuneTileLocator().Locate(image,centers,h,(int)Math.Round(49*u));
+                        var advice=new RemnantAdvisor().Evaluate(new(Enumerable.Repeat("unmatched",rowCount).ToArray(),DateTimeOffset.UtcNow,RowRunes:located),new());
+                        Assert.All(advice.Rows,r=>Assert.True(r.Verdict is RowVerdict.AvoidRed or RowVerdict.CheckRunes,$"{h}/tiles={tileCount}/rows={rowCount}/{color}/rx={rightX}: got {r.Verdict} ({r.Text})"));
+                        Assert.Null(advice.BestPickRowIndex);
+                    }
+                }
+            }
+        }
+    }
 }

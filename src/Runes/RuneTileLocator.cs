@@ -59,7 +59,7 @@ public sealed class RuneTileLocator(RuneGlyphMatcher? matcher = null)
                 var c = pixels.BackgroundColor(slot); samples.Add((c.R + c.G + c.B) / 3.0);
             }
         samples.Sort();
-        var reference = samples.Count == 0 ? 0 : samples[(int)((samples.Count - 1) * 0.75)] * .95;
+        var reference = samples.Count == 0 ? 0 : samples[^1] * .95;
         for (var row = 0; row < rowTextCenters.Count; row++)
         {
             var tiles = new List<RuneTileScanResult>();
