@@ -11,7 +11,7 @@ It reads item rows from the runeshape panel with OCR (Optical Character Recognit
 - **Borderless Windowed** or **Windowed** display mode — exclusive fullscreen blocks screen capture. The tool warns you if it detects fullscreen.
 
 ## Download
-The latest version can be downloaded here: https://github.com/Barragek0/RuneshapePriceChecker/releases/
+The latest version can be downloaded here: https://github.com/LLRHook/RuneshapePriceChecker/releases/
 - If you want the portable version, download `RuneshapePriceChecker.zip` and extract it to any folder, then run the .exe.
 - If you'd rather use an installer, download `RuneshapePriceChecker-Installer.exe` and run it.
 

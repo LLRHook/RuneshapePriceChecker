@@ -3,7 +3,7 @@ name: Bug report
 about: Create a report to help us improve the tool
 title: "[BUG] Describe the issue here"
 labels: bug
-assignees: Barragek0
+assignees: LLRHook
 
 ---
 

@@ -19,6 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Startup\ForkInfo.cs" Link="Startup\ForkInfo.cs" />
     <Resource Include="..\..\img\rune.ico" Link="rune.ico" />
   </ItemGroup>
 

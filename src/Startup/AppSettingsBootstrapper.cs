@@ -15,7 +15,7 @@ public static class AppSettingsBootstrapper
         "CloseWithPoE2": false,
         "OpenWithPoE2": false,
         "AutoRestartOnCrash": false,
-        "SendAutomaticCrashReports": true,
+        "SendAutomaticCrashReports": false,
         "UseMetadataSerialization": true,
         "AllOverlaysDisabled": false,
         "PricingOverlay": true,
@@ -74,7 +74,7 @@ public static class AppSettingsBootstrapper
         "OverlayScale": null
     },
     "Update": {
-        "AutoUpdate": true,
+        "AutoUpdate": false,
         "IgnorePrereleases": false,
         "GithubToken": null
     },

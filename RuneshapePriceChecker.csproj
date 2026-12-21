@@ -89,6 +89,7 @@
 
   <!-- Exclude non-app source from compilation -->
   <ItemGroup>
+    <Compile Remove="src\Startup\ForkInfo.cs" />
     <Compile Remove="scripts\**\*.cs" />
     <Compile Remove="tests\**\*.cs" />
     <Compile Remove="src\Updater\**\*.cs" />
@@ -96,7 +97,7 @@
   </ItemGroup>
 
   <!-- Kill any running RuneshapePriceChecker before build to avoid file locks -->
-  <Target Name="KillRunningApp" BeforeTargets="BeforeBuild;BeforeRebuild">
+  <Target Name="KillRunningApp" BeforeTargets="BeforeBuild;BeforeRebuild" Condition="'$(KillRunningApp)' == 'true'">
     <Exec Command="powershell -NoProfile -Command &quot;Get-Process RuneshapePriceChecker -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; exit 0&quot;" />
   </Target>
 

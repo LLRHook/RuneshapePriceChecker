@@ -18,7 +18,7 @@ param(
     [switch]$SkipBaseline,
     [switch]$DownloadBaseline,
     [string]$BaselineVersion = "1.0.0",
-    [string]$BaselineDownloadUrl = "https://github.com/Barragek0/RuneshapePriceChecker/releases/download/1.0.0/RuneshapePriceChecker.zip",
+    [string]$BaselineDownloadUrl = "https://github.com/LLRHook/RuneshapePriceChecker/releases/download/1.0.0/RuneshapePriceChecker.zip",
     [string[]]$Scenarios = @("stationary", "scrolling", "idle"),
     [string]$PerfConfigPath = "",
     [int]$WarmupSeconds = 5,

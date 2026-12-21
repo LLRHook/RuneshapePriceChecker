@@ -69,7 +69,7 @@ while ([DateTime]::UtcNow -lt $deadline) {
     }
 
     try {
-        $response = Invoke-WebRequest -Uri "http://localhost:$Port/api/repos/Barragek0/RuneshapePriceChecker/releases?per_page=1" -UseBasicParsing -TimeoutSec 1
+        $response = Invoke-WebRequest -Uri "http://localhost:$Port/api/repos/LLRHook/RuneshapePriceChecker/releases?per_page=1" -UseBasicParsing -TimeoutSec 1
         if ($response.StatusCode -eq 200) {
             Write-Host "Update test server is running on http://localhost:$Port/ (PID $($server.Id))."
             exit 0

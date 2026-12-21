@@ -31,7 +31,7 @@ var releaseVersion = entryAssembly?.GetName().Version?.ToString() ?? "unknown";
 var sentryDsn = entryAssembly?.GetCustomAttributes<AssemblyMetadataAttribute>()
     .FirstOrDefault(attribute => string.Equals(attribute.Key, "SentryDsn", StringComparison.Ordinal))?.Value ?? string.Empty;
 var sentryReporter = SentryCrashReporter.Start(new SentryCrashReporterOptions(
-    bootstrapConfiguration.GetValue("App:SendAutomaticCrashReports", true),
+    bootstrapConfiguration.GetValue("App:SendAutomaticCrashReports", false),
     sentryDsn,
     $"runeshape-price-checker@{releaseVersion}",
     "production",
@@ -105,7 +105,7 @@ var createdNew = false;
 #pragma warning disable CA2000 // Mutex held for app lifetime; disposed at program exit
 try
 {
-    mutex = new Mutex(true, @"Global\RuneshapePriceChecker_SingleInstance", out createdNew);
+    mutex = new Mutex(true, ForkInfo.SingleInstanceMutexName, out createdNew);
 }
 catch (AbandonedMutexException ex)
 {
@@ -139,7 +139,7 @@ if (!createdNew && !suppressWarning)
         Thread.Sleep(500);
 
         mutex?.Dispose();
-        mutex = new Mutex(true, @"Global\RuneshapePriceChecker_SingleInstance", out createdNew);
+        mutex = new Mutex(true, ForkInfo.SingleInstanceMutexName, out createdNew);
     }
     else
     {

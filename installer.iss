@@ -1,14 +1,14 @@
-﻿; RuneshapePriceChecker Installer Script
+; RuneshapePriceChecker Installer Script
 ; Requires Inno Setup 6+: https://jrsoftware.org/isinfo.php
 
-#define MyAppName "RuneshapePriceChecker"
+#define MyAppName "RuneshapePriceChecker (Remnant Advisor)"
 #define MyAppVersion GetVersionNumbersString("obj\Release\publish\RuneshapePriceChecker.exe")
 #define MyAppPublisher "RuneshapePriceChecker"
-#define MyAppURL "https://github.com/Barragek0/RuneshapePriceChecker"
+#define MyAppURL "https://github.com/LLRHook/RuneshapePriceChecker"
 #define MyAppExeName "RuneshapePriceChecker.exe"
 
 [Setup]
-AppId={{B4E5C7D2-8F1A-4A3E-9B6C-1D5E2F7A8C9B}
+AppId={{82DFA624-5E6F-4A16-A789-B2C9201C2838}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}

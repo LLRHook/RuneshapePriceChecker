@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO.Compression;
 using System.Net.Http.Json;
@@ -23,8 +23,8 @@ internal sealed class UpdateChecker(
     IHttpClientFactory httpClientFactory) : IHostedService
 {
     private const string GitHubApiBaseUrl = "https://api.github.com";
-    private const string GitHubRepoOwner = "Barragek0";
-    private const string GitHubRepoName = "RuneshapePriceChecker";
+    private const string GitHubRepoOwner = ForkInfo.GitHubRepoOwner;
+    private const string GitHubRepoName = ForkInfo.GitHubRepoName;
     private string? _downloadUrl;
     private string? _localZipPath;
     private string? _changelogVersion;
@@ -57,8 +57,9 @@ internal sealed class UpdateChecker(
         }, cancellationToken);
     }
 
-    private async Task RepairBrokenUpdaterIfNeededAsync()
+    internal async Task RepairBrokenUpdaterIfNeededAsync()
     {
+        if (!updateOptions.Value.AutoUpdate) return;
         var installDir = AppContext.BaseDirectory;
         var updaterPath = Path.Combine(installDir, "Update.exe");
         if (!File.Exists(updaterPath)) return;
@@ -707,7 +708,7 @@ internal sealed class RateLimitExceededException : Exception
 
 internal sealed class UpdateOptions
 {
-    public bool AutoUpdate { get; set; } = true;
+    public bool AutoUpdate { get; set; } = false;
     public bool IgnorePrereleases { get; set; }
     public string? GithubToken { get; set; }
     public string? GitHubApiBaseUrl { get; set; }

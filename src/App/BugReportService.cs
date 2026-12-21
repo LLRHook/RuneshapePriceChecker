@@ -28,7 +28,7 @@ internal sealed class BugReportService(
         }
     }
 
-    private const string GitHubRepo = "Barragek0/RuneshapePriceChecker";
+    private const string GitHubRepo = RuneshapePriceChecker.Startup.ForkInfo.GitHubRepoOwner + "/" + RuneshapePriceChecker.Startup.ForkInfo.GitHubRepoName;
     private static readonly string BackupFileName = $"bug-report-snapshot.{DateTime.Now:yyyyMMdd-HHmmss}.json";
 
     private string? _settingsBackupPath;
@@ -297,7 +297,7 @@ internal sealed class BugReportService(
             throw new ArgumentException("The title must contain at least 10 characters and the description at least 5 characters.");
 
         var body = "**Describe the bug**\n" + description.Trim() + "\n\n**Diagnostic report**\nAttach the ZIP file from the app here.";
-        return $"https://github.com/{GitHubRepo}/issues/new?title={Uri.EscapeDataString(title.Trim())}&body={Uri.EscapeDataString(body)}&assignees=Barragek0&labels=bug";
+        return $"https://github.com/{GitHubRepo}/issues/new?title={Uri.EscapeDataString(title.Trim())}&body={Uri.EscapeDataString(body)}&labels=bug";
     }
 
     private static void OpenFolderInExplorer(string zipPath)
