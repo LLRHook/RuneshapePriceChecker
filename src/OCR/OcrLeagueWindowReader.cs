@@ -264,6 +264,35 @@ public sealed class OcrLeagueWindowReader : ILeagueWindowReader, IDisposable
                 _logger.LogDebug("OCR engine confirmed: tesseract executed successfully.");
             }
 
+            return BuildRecognizedSnapshot(rawText, capturedAt);
+        }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 2)
+        {
+            _logState |= OcrLogState.TesseractUnavailable;
+            _logger.LogWarning(
+                "OCR disabled: Tesseract not found. Install from https://github.com/UB-Mannheim/tesseract/wiki then restart RuneshapePriceChecker.");
+            return new LeagueWindowSnapshot([], capturedAt, InterfaceDetected: _lastInterfaceDetected);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or TypeLoadException or DllNotFoundException)
+        {
+            _logState |= OcrLogState.TesseractUnavailable;
+            _logger.LogWarning(
+                "OCR disabled: {Reason} Install Tesseract from https://github.com/UB-Mannheim/tesseract/wiki then restart RuneshapePriceChecker.",
+                ex.Message);
+            return new LeagueWindowSnapshot([], capturedAt, InterfaceDetected: _lastInterfaceDetected);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "OCR pipeline threw unhandled exception: {Context} (lang={Lang} backend={Backend} capture={Method})",
+                ErrorContext.FromException(ex),
+                _detectedLanguage ?? _options.CurrentValue.Language, _activeOcrBackend, _runContext.CaptureMethod);
+            return new LeagueWindowSnapshot([], capturedAt, InterfaceDetected: false);
+        }
+    }
+
+    // Shared by the live capture path and deterministic post-recognition tests.
+    internal LeagueWindowSnapshot BuildRecognizedSnapshot(string rawText, DateTimeOffset capturedAt)
+    {
             var (lines, matchedYPositions) = _lastRowTexts is not null
                 ? OcrTextPostProcessor.ExtractFromRowTexts(
                     _lastRowTexts, _runContext.RowYPositions, _detectedLanguage)
@@ -404,29 +433,6 @@ public sealed class OcrLeagueWindowReader : ILeagueWindowReader, IDisposable
             _metrics.ItemsDetected = lines.Length;
             _metrics.InterfaceDetected = true;
             return _lastSnapshot;
-        }
-        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 2)
-        {
-            _logState |= OcrLogState.TesseractUnavailable;
-            _logger.LogWarning(
-                "OCR disabled: Tesseract not found. Install from https://github.com/UB-Mannheim/tesseract/wiki then restart RuneshapePriceChecker.");
-            return new LeagueWindowSnapshot([], capturedAt, InterfaceDetected: _lastInterfaceDetected);
-        }
-        catch (Exception ex) when (ex is FileNotFoundException or TypeLoadException or DllNotFoundException)
-        {
-            _logState |= OcrLogState.TesseractUnavailable;
-            _logger.LogWarning(
-                "OCR disabled: {Reason} Install Tesseract from https://github.com/UB-Mannheim/tesseract/wiki then restart RuneshapePriceChecker.",
-                ex.Message);
-            return new LeagueWindowSnapshot([], capturedAt, InterfaceDetected: _lastInterfaceDetected);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "OCR pipeline threw unhandled exception: {Context} (lang={Lang} backend={Backend} capture={Method})",
-                ErrorContext.FromException(ex),
-                _detectedLanguage ?? _options.CurrentValue.Language, _activeOcrBackend, _runContext.CaptureMethod);
-            return new LeagueWindowSnapshot([], capturedAt, InterfaceDetected: false);
-        }
     }
 
     private string CaptureAndRecognize(out bool attemptedRecognition, out bool fromCache)

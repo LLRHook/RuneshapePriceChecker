@@ -378,11 +378,11 @@ public sealed class DebugOverlayService(
             var bounds = tile.Bounds;
             var pad = Math.Max(3, (int)Math.Ceiling(0.03 * Math.Max(bounds.Width, bounds.Height)) + 3);
             bounds.Inflate(pad, pad);
-            var color = tile.MatchKind != RuneMatchKind.Recognized ? Color.Red : tile.BorderKind switch
+            var color = tile.MatchKind != RuneMatchKind.Recognized ? Color.FromArgb(255, 110, 110) : tile.BorderKind switch
             {
                 RuneBorderKind.BlueInscribed => Color.Cyan,
                 RuneBorderKind.GoldCarry => Color.Gold,
-                _ => Color.DimGray
+                _ => Color.FromArgb(210, 210, 210)
             };
             var label = tile.RuneName is { } name ? RuneCatalog.Default.Find(name)?.ShortLabel ?? name : "?";
             return new RuneDebugEntry(bounds, color, FormattableString.Invariant($"{label} {tile.Score:0.00} RB={tile.RedMinusBlue} M={tile.MaxChannel}"));

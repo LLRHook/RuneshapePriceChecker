@@ -12,6 +12,7 @@ public sealed class RuneGlyphMatcher(RuneCatalog? catalog = null)
         for (var y = 0; y < n; y++)
             for (var x = 0; x < n; x++)
                 pixels[y * n + x] = image.Gray(bounds.X + bounds.Width * (.12 + .76 * x / n), bounds.Y + bounds.Height * (.12 + .76 * y / n));
+        if (pixels.Max() - pixels.Min() < 1) return new(null, 0, 0, RuneMatchKind.Blank);
         var background = Blur(pixels, 6);
         for (var i = 0; i < pixels.Length; i++) pixels[i] = Math.Max(0, background[i] - pixels[i]);
         pixels = Blur(pixels, .5);
@@ -91,6 +92,18 @@ internal sealed class RunePixels
         var ix = (int)Math.Floor(x); var iy = (int)Math.Floor(y); var dx = (float)(x - ix); var dy = (float)(y - iy);
         static float L(Color c) => .299f * c.R + .587f * c.G + .114f * c.B;
         return (L(ColorAt(ix, iy)) * (1 - dx) + L(ColorAt(ix + 1, iy)) * dx) * (1 - dy) + (L(ColorAt(ix, iy + 1)) * (1 - dx) + L(ColorAt(ix + 1, iy + 1)) * dx) * dy;
+    }
+    // Upper-quartile interior samples estimate parchment without dark glyph/frame pixels.
+    // Sampling inside the slot also excludes bright debug outlines outside its border.
+    public Color BackgroundColor(Rectangle b)
+    {
+        var samples = new List<Color>();
+        for (var y = 0; y < 8; y++)
+            for (var x = 0; x < 8; x++)
+                samples.Add(ColorAt(b.Left + (int)(b.Width * (.2 + .6 * x / 7)),
+                    b.Top + (int)(b.Height * (.2 + .6 * y / 7))));
+        return Color.FromArgb(samples.Select(c => (int)c.R).Order().ElementAt(48),
+            samples.Select(c => (int)c.G).Order().ElementAt(48), samples.Select(c => (int)c.B).Order().ElementAt(48));
     }
     public long DenseHash()
     {

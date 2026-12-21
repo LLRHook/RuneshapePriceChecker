@@ -130,14 +130,14 @@ public class RemnantOverlayRenderingTests
     [Theory]
     [InlineData(RuneBorderKind.BlueInscribed, RuneMatchKind.Recognized, "Cyan")]
     [InlineData(RuneBorderKind.GoldCarry, RuneMatchKind.Recognized, "Gold")]
-    [InlineData(RuneBorderKind.Plain, RuneMatchKind.Recognized, "DimGray")]
-    [InlineData(RuneBorderKind.Plain, RuneMatchKind.Unknown, "Red")]
+    [InlineData(RuneBorderKind.Plain, RuneMatchKind.Recognized, "Silver")]
+    [InlineData(RuneBorderKind.Plain, RuneMatchKind.Unknown, "LightCoral")]
     public void RuneTilesHaveOutsideBoundsMetricsAndToggle(RuneBorderKind border, RuneMatchKind match, string color)
     {
         var tile = new RuneTileScanResult(new(10,20,33,33), "Opulent", .91f, .1f, match, border, 44, 188);
         var rows = new RowRuneScanResult[] { new(0, [tile]) };
         var entry = Assert.Single(DebugOverlayService.BuildRuneDebugEntries(rows, true));
-        Assert.Equal(new Rectangle(6,16,41,41), entry.Bounds); Assert.Equal(Color.FromName(color), entry.Color);
+        Assert.Equal(new Rectangle(6,16,41,41), entry.Bounds); Assert.Equal((color == "Silver" ? Color.FromArgb(210,210,210) : color == "LightCoral" ? Color.FromArgb(255,110,110) : Color.FromName(color)).ToArgb(), entry.Color.ToArgb());
         Assert.Contains("0.91 RB=44 M=188", entry.Label); Assert.Empty(DebugOverlayService.BuildRuneDebugEntries(rows, false));
         var options = JsonSerializer.Deserialize<DebugOverlayElements>(JsonSerializer.Serialize(new DebugOverlayElements { RuneTiles = false }))!;
         Assert.False(options.RuneTiles); Assert.True(new DebugOverlayElements().RuneTiles);

@@ -15,6 +15,8 @@ public static class ForkInfo
         catch { return false; }
     }
 
+    public static bool IsCurrentForkProcess(System.Diagnostics.Process process) => IsOwnProcess(process);
+
     public static bool IsOwnProcess(System.Diagnostics.Process process)
     {
         try { return MatchesExecutablePath(process.MainModule?.FileName, Environment.ProcessPath); }

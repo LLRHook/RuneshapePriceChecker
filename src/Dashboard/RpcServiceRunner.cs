@@ -304,7 +304,7 @@ internal static class RpcServiceRunner
                     try
                     {
                         using var process = Process.GetProcessById((int)entry.th32ProcessID);
-                        if (ForkInfo.IsOwnProcess(process)) results.Add(process.Id);
+                        if (ForkInfo.IsCurrentForkProcess(process)) results.Add(process.Id);
                     }
                     catch { }
                 }

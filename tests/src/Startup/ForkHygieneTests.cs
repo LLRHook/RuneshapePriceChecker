@@ -51,5 +51,16 @@ public class ForkHygieneTests
     public void ProcessMatchRequiresExactExecutablePath(string? candidate,bool expected)
         => Assert.Equal(expected,ForkInfo.MatchesExecutablePath(candidate,@"C:\fork\RuneshapePriceChecker.exe"));
 
+    [Fact]
+    public void RpcPresenceChecksUsePathMatchedForkProcesses()
+    {
+        var source = File.ReadAllText(Path.Combine(Root, "src/Dashboard/RpcServiceRunner.cs"));
+        Assert.Equal(3, source.Split("FindProcessIdsByName(\"RuneshapePriceChecker\")").Length - 1);
+        Assert.Contains("if (ForkInfo.IsCurrentForkProcess(process)) results.Add(process.Id);", source);
+        using var current = System.Diagnostics.Process.GetCurrentProcess();
+        Assert.True(ForkInfo.IsCurrentForkProcess(current));
+        Assert.False(ForkInfo.MatchesExecutablePath(@"C:\upstream\RuneshapePriceChecker.exe", @"C:\fork\RuneshapePriceChecker.exe"));
+    }
+
     private sealed class RejectFactory : IHttpClientFactory { public int Requests; public HttpClient CreateClient(string name) { Requests++; throw new InvalidOperationException("Network forbidden"); } }
 }

@@ -21,7 +21,9 @@ public sealed class RuneBorderClassifier
                 var siblings = colors.Where((_, row) => row != r)
                     .SelectMany(row => row.Where((c, col) => col != onlyColumn && c.R - c.B >= 26))
                     .Select(c => (int)Math.Max(c.R, Math.Max(c.G, c.B))).Order().ToArray();
-                baseline = siblings.Length > 0 ? siblings[siblings.Length / 2] : 140;
+                // Plain brackets are darker than their local parchment. Use that
+                // relative reference when the panel has no independent sibling column.
+                baseline = siblings.Length > 0 ? siblings[siblings.Length / 2] : (int)(pixels.BackgroundColor(rows[r].Tiles[onlyColumn].Bounds).R * .82);
             }
             for (var c = 0; c < cs.Length; c++)
                 if (cs[c].R - cs[c].B >= 45 && cs[c].R >= 165 && cs[c].G >= 135 && cs[c].R >= baseline + 22) candidates.Add((r, c));
