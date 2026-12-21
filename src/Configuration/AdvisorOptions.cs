@@ -11,6 +11,7 @@ public sealed class AdvisorOptions
     public bool ExperimentalGoldBorderDetection { get; set; } = true;
     public bool AllowOneTimeSoftAvoid { get; set; }
     public string? HardAvoidRunes { get; set; } = "Bloodletting";
+    public decimal MinKeepDropChaos { get; set; } = 2m;
     public Dictionary<string, string>? RuneTiers { get; set; }
     public string? CarryPriority { get; set; } = "Opulent,Power,Death,Bond,Oath,Soul,Time";
 }

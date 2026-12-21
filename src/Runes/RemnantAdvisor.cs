@@ -110,25 +110,36 @@ public sealed class RemnantAdvisor(RuneCatalog? catalog = null, ILogger<RemnantA
         var remnantWarning = warningRunes.Count > 0 ? "DO NOT RUN THIS REMNANT: " + string.Join(", ", warningRunes.Order()) : null;
 
         var divRate = divineChaosValue is > 0m ? divineChaosValue.Value : 0m;
+        var minDropChaos = options.MinKeepDropChaos > 0m ? options.MinKeepDropChaos : 2m;
         decimal ChaosOf(RowRuneAdvice a) => chaosPrices?.GetValueOrDefault(a.RowIndex) ?? 0m;
-        bool IsOneDivOrMore(RowRuneAdvice a) => divRate > 0m && ChaosOf(a) >= divRate;
+        bool IsWorthRunningDrop(RowRuneAdvice a) => ChaosOf(a) > minDropChaos;
         int SoftPenalty(RowRuneAdvice a) => softAvoidByRow.ContainsKey(a.RowIndex) ? 1 : 0;
         string RewardLabel(RowRuneAdvice a) => a.RowIndex >= 0 && a.RowIndex < snapshot.ItemNames.Count && !string.IsNullOrWhiteSpace(snapshot.ItemNames[a.RowIndex]) ? snapshot.ItemNames[a.RowIndex] : $"Row {a.RowIndex + 1}";
+        string FormatChaos(decimal chaos)
+        {
+            var cText = (Math.Floor(chaos * 10m) / 10m).ToString("0.#", CultureInfo.InvariantCulture) + "c";
+            if (divRate > 0m && chaos >= divRate)
+            {
+                var dText = (Math.Floor(chaos / divRate * 10m) / 10m).ToString("0.#", CultureInfo.InvariantCulture) + "d";
+                return $"{cText} / {dText}";
+            }
+            return cText;
+        }
+        var floorText = minDropChaos.ToString("0.#", CultureInfo.InvariantCulture) + "c";
 
         var runnable = advice.Where(a => a.FullyRead && a.Verdict != RowVerdict.AvoidRed && a.Verdict != RowVerdict.CheckRunes).ToArray();
-        // Decision hierarchy: >= 1 Div runnable drop beats rune carry; otherwise S-tier carry wins; otherwise garbage (reroll once, then ignore).
-        // Clean rows win ties over one-time soft-avoid rows.
-        var bestDiv = runnable.Where(IsOneDivOrMore)
-            .OrderByDescending(ChaosOf)
-            .ThenBy(SoftPenalty)
-            .ThenBy(a => a.Verdict == RowVerdict.CarryS ? 0 : a.Verdict == RowVerdict.HasCarryS ? 1 : 2)
-            .ThenBy(a => a.CarryRank ?? int.MaxValue)
-            .ThenBy(a => a.RowIndex).FirstOrDefault();
+        // Decision hierarchy: always prioritize passing on an S-tier rune first;
+        // otherwise any runnable drop > MinKeepDropChaos (default 2c) is worth running;
+        // otherwise garbage (reroll once with Liquid Verisium, then ignore).
         var bestCarry = runnable.Where(a => a.Verdict is RowVerdict.CarryS or RowVerdict.HasCarryS)
             .OrderBy(a => a.Verdict == RowVerdict.CarryS ? 0 : 1)
             .ThenBy(a => a.CarryRank ?? int.MaxValue)
             .ThenBy(SoftPenalty)
             .ThenByDescending(ChaosOf)
+            .ThenBy(a => a.RowIndex).FirstOrDefault();
+        var bestDrop = runnable.Where(IsWorthRunningDrop)
+            .OrderByDescending(ChaosOf)
+            .ThenBy(SoftPenalty)
             .ThenBy(a => a.RowIndex).FirstOrDefault();
 
         RowRuneAdvice? best = null;
@@ -136,23 +147,20 @@ public sealed class RemnantAdvisor(RuneCatalog? catalog = null, ILogger<RemnantA
         string? actionBanner = null;
         var runPrefix = alreadyRerolled ? "REROLLED -> RUN IT: " : "RUN IT: ";
 
-        if (bestDiv is not null)
-        {
-            best = bestDiv;
-            var divs = Math.Floor(ChaosOf(bestDiv) / divRate * 10m) / 10m;
-            var divText = divs.ToString("0.#", CultureInfo.InvariantCulture) + "d";
-            var extra = bestDiv.Verdict == RowVerdict.CarryS
-                ? $" + {bestDiv.Text}"
-                : softAvoidByRow.TryGetValue(bestDiv.RowIndex, out var sa)
-                    ? " (! 1x " + string.Join(", ", sa) + ")"
-                    : bestDiv.Verdict == RowVerdict.CarefulAmber ? " (! Careful)" : "";
-            actionBanner = $"{runPrefix}PICK {RewardLabel(bestDiv)} ({divText}){extra}";
-        }
-        else if (bestCarry is not null)
+        if (bestCarry is not null)
         {
             best = bestCarry;
             var detail = bestCarry.Verdict == RowVerdict.CarryS ? bestCarry.Text : bestCarry.Text + " (check gold)";
-            actionBanner = $"{runPrefix}PICK {RewardLabel(bestCarry)} — {detail}";
+            var priceTag = ChaosOf(bestCarry) > 0m ? $" ({FormatChaos(ChaosOf(bestCarry))})" : "";
+            actionBanner = $"{runPrefix}PICK {RewardLabel(bestCarry)}{priceTag} — {detail}";
+        }
+        else if (bestDrop is not null)
+        {
+            best = bestDrop;
+            var extra = softAvoidByRow.TryGetValue(bestDrop.RowIndex, out var sa)
+                ? " (! 1x " + string.Join(", ", sa) + ")"
+                : bestDrop.Verdict == RowVerdict.CarefulAmber ? " (! Careful)" : "";
+            actionBanner = $"{runPrefix}PICK {RewardLabel(bestDrop)} ({FormatChaos(ChaosOf(bestDrop))}){extra}";
         }
         else if (detected.Length > 0)
         {
@@ -171,14 +179,14 @@ public sealed class RemnantAdvisor(RuneCatalog? catalog = null, ILogger<RemnantA
                 action = RemnantAction.IgnoreRemnant;
                 actionBanner = detected.All(a => a.Verdict == RowVerdict.AvoidRed)
                     ? "IGNORE / SKIP REMNANT — Reroll still all Avoid"
-                    : "IGNORE / SKIP REMNANT — Reroll still garbage (no 1d+ / no S-carry)";
+                    : $"IGNORE / SKIP REMNANT — Reroll still garbage (<={floorText} / no S-carry)";
             }
             else
             {
                 action = RemnantAction.RerollLiquidVerisium;
                 actionBanner = detected.All(a => a.Verdict == RowVerdict.AvoidRed)
                     ? "REROLL (Liquid Verisium) — All rows Avoid"
-                    : "REROLL (Liquid Verisium) — Garbage (no 1d+ / no S-carry)";
+                    : $"REROLL (Liquid Verisium) — Garbage (<={floorText} / no S-carry)";
             }
         }
 

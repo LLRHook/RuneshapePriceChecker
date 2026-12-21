@@ -101,26 +101,36 @@ public class RemnantAdvisorRulesTests
         Assert.Null(Evaluate(Row(0, ["Toxic"]), Row(1, [null])).RemnantWarning);
     }
     [Fact]
-    public void DropOnlyBeatsCarrySAtOneDivineOrHigherAndAvoidNeverWins()
+    public void CarryPrioritizesOverDropsAndDropsOverTwoChaosRunInsteadOfRerolling()
     {
         var advisor = new RemnantAdvisor();
         var options = new AdvisorOptions();
-        var snapshot = new LeagueWindowSnapshot(["1x Expensive Drop", "1x Cheap Carry", "1x Brick Drop"], DateTimeOffset.UtcNow, RowRunes:
+        var snapshot = new LeagueWindowSnapshot(["1x Good Drop", "1x Cheap Carry", "1x Brick Drop"], DateTimeOffset.UtcNow, RowRunes:
         [
             Row(0, ["Fire", "Vision"], 0),
             Row(1, ["Opulent", "Fire"], 0),
             Row(2, ["Volcanic", "Fire"], 0)
         ]);
-        // Below 1 Div (149c vs 150c Div): Opulent carry wins!
-        var below = advisor.Evaluate(snapshot, options, new Dictionary<int, decimal> { [0] = 149m, [1] = 2m, [2] = 500m }, divineChaosValue: 150m);
-        Assert.Equal(RemnantAction.RunBest, below.Action);
-        Assert.Equal(1, below.BestPickRowIndex);
-        Assert.Contains("CARRY Opulent", below.ActionBanner);
-        // At 1 Div (150c vs 150c Div): Safe 1d drop beats Opulent carry; 500c Avoid row still ignored!
-        var atDiv = advisor.Evaluate(snapshot, options, new Dictionary<int, decimal> { [0] = 150m, [1] = 2m, [2] = 500m }, divineChaosValue: 150m);
-        Assert.Equal(RemnantAction.RunBest, atDiv.Action);
-        Assert.Equal(0, atDiv.BestPickRowIndex);
-        Assert.Contains("1x Expensive Drop (1d)", atDiv.ActionBanner);
+        // S-tier carry always prioritized over drops (even > 2c or >= 1d); Avoid row still ignored!
+        var withCarry = advisor.Evaluate(snapshot, options, new Dictionary<int, decimal> { [0] = 50m, [1] = 0.5m, [2] = 500m }, divineChaosValue: 26m);
+        Assert.Equal(RemnantAction.RunBest, withCarry.Action);
+        Assert.Equal(1, withCarry.BestPickRowIndex);
+        Assert.Contains("CARRY Opulent", withCarry.ActionBanner);
+
+        // No S-tier carry: > 2c drop runs; <= 2c drop triggers Liquid Verisium reroll!
+        var noCarrySnap = new LeagueWindowSnapshot(["1x Drop A", "1x Drop B"], DateTimeOffset.UtcNow, RowRunes:
+        [
+            Row(0, ["Fire", "Vision"], 0),
+            Row(1, ["Ward", "Cold"], 0)
+        ]);
+        var over2c = advisor.Evaluate(noCarrySnap, options, new Dictionary<int, decimal> { [0] = 2.5m, [1] = 1m }, divineChaosValue: 26m);
+        Assert.Equal(RemnantAction.RunBest, over2c.Action);
+        Assert.Equal(0, over2c.BestPickRowIndex);
+        Assert.Contains("1x Drop A (2.5c)", over2c.ActionBanner);
+
+        var atOrBelow2c = advisor.Evaluate(noCarrySnap, options, new Dictionary<int, decimal> { [0] = 2.0m, [1] = 1m }, divineChaosValue: 26m);
+        Assert.Equal(RemnantAction.RerollLiquidVerisium, atOrBelow2c.Action);
+        Assert.Null(atOrBelow2c.BestPickRowIndex);
     }
     [Fact]
     public void GarbagePromptsRerollOnceThenEvaluatesRerolledRemnantIntoRunOrIgnore()
@@ -134,7 +144,7 @@ public class RemnantAdvisorRulesTests
             new(0, [Tile("Fire", gold: true), Tile("Tidal", blue: true)], GoldDetectionConfidence.Confirmed),
             new(1, [Tile("Ward", gold: true), Tile("Tidal", blue: true)], GoldDetectionConfidence.Confirmed)
         ]);
-        var prices = new Dictionary<int, decimal> { [0] = 20m, [1] = 10m };
+        var prices = new Dictionary<int, decimal> { [0] = 1.5m, [1] = 0.5m };
         // 1st click: garbage -> REROLL (Liquid Verisium)
         var first = tracker.Evaluate(advisor, garbage1, options, prices, 150m, t0);
         Assert.Equal(RemnantAction.RerollLiquidVerisium, first.Action);
@@ -223,6 +233,6 @@ public class RemnantAdvisorRulesTests
         [
             new(0, [Tile("Fire", gold: true), Tile("Volcanic", blue: true)], GoldDetectionConfidence.Confirmed)
         ]);
-        Assert.Equal(RemnantAction.RerollLiquidVerisium, advisor.Evaluate(blueVolcGarbage, options, new Dictionary<int, decimal> { [0] = 5m }, 150m).Action);
+        Assert.Equal(RemnantAction.RerollLiquidVerisium, advisor.Evaluate(blueVolcGarbage, options, new Dictionary<int, decimal> { [0] = 1m }, 26m).Action);
     }
 }

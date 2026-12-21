@@ -176,8 +176,8 @@ public class RuneRecognitionRealImageTests(ITestOutputHelper output)
         var tLocate = sw.Elapsed.TotalMilliseconds;
         var rows = new RuneBorderClassifier().Classify(image, located);
         var tClassify = sw.Elapsed.TotalMilliseconds - tLocate;
-        var prices = new Dictionary<int, decimal> { [0] = 2m, [1] = 30m, [2] = 1m, [3] = 3m, [4] = 2m };
-        var advice = new RemnantAdvisor().Evaluate(new LeagueWindowSnapshot(rewards, DateTimeOffset.UtcNow, RowRunes: rows), new AdvisorOptions(), prices, divineChaosValue: 150m);
+        var prices = new Dictionary<int, decimal> { [0] = 0.1m, [1] = 1.5m, [2] = 0.05m, [3] = 0.2m, [4] = 0.15m };
+        var advice = new RemnantAdvisor().Evaluate(new LeagueWindowSnapshot(rewards, DateTimeOffset.UtcNow, RowRunes: rows), new AdvisorOptions(), prices, divineChaosValue: 26m);
         output.WriteLine($"Locate={tLocate:F1}ms Classify={tClassify:F1}ms Action={advice.Action} Banner={advice.ActionBanner}");
         for (var i = 0; i < rows.Count; i++)
             output.WriteLine($"{i} ({rewards[i]}): [{advice.Rows[i].Verdict}] {advice.Rows[i].Text} | " +

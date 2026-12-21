@@ -283,7 +283,8 @@ public sealed class LeaguePricingWorker(
                         var englishName = translator?.ToEnglish(normalizedItemName) ?? normalizedItemName;
                         var priceName = level > 0 ? $"{englishName} (Level {level})" : englishName;
                         var quote = pricingCache.TryGetPriceQuote(priceName, quantity);
-                        if (quote is not null) chaosPricesByRowIndex[i] = quote.RepresentativeChaosValue;
+                        if (quote is not null && quote.VolumeLevel != VolumeLevel.VeryLow)
+                            chaosPricesByRowIndex[i] = quote.RepresentativeChaosValue;
 
                         if (quote is null && (IsRareUniqueItem(normalizedItemName) || IsRareUniqueItem(englishName)))
                         {
