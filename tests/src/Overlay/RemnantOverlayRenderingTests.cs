@@ -142,4 +142,26 @@ public class RemnantOverlayRenderingTests
         var options = JsonSerializer.Deserialize<DebugOverlayElements>(JsonSerializer.Serialize(new DebugOverlayElements { RuneTiles = false }))!;
         Assert.False(options.RuneTiles); Assert.True(new DebugOverlayElements().RuneTiles);
     }
+    [Fact]
+    public void MinimalBestOnlyHighlightsOnlyWinningRowAndHidesClutter()
+    {
+        var minimal = new AdvisorOptions { MinimalBestOnly = true };
+        var rows = new[] { Row(RowVerdict.AvoidRed) with { RowIndex = 0 }, Row(RowVerdict.CarryS) with { RowIndex = 1 }, Row(RowVerdict.CarefulAmber) with { RowIndex = 2 } };
+        var runAdvice = new RemnantAdvice(rows, null, 1, RemnantAction.RunBest, "RUN IT: PICK two");
+        var snapshot = new LeagueWindowSnapshot(["one", "two", "three"], DateTimeOffset.UtcNow);
+        var prices = new Dictionary<string, PriceQuote?> { ["one"] = new("0.1c", 0.1m, false), ["two"] = new("5c", 5m, false), ["three"] = new("0.2c", 0.2m, false) };
+        var bounds = new List<Rectangle> { new(0, 10, 100, 24), new(0, 40, 100, 24), new(0, 70, 100, 24) };
+
+        Assert.Null(PricingOverlayRenderer.BuildBanner(runAdvice, minimal));
+        Assert.Null(PricingOverlayRenderer.BuildBannerBadge(runAdvice, minimal));
+        var entries = PricingOverlayRenderer.BuildEntries(snapshot, prices, bounds, new(), runAdvice, minimal);
+        Assert.Null(entries[0].Badge); Assert.False(entries[0].Highlight);
+        Assert.NotNull(entries[1].Badge); Assert.True(entries[1].Highlight); Assert.Contains("PICK", entries[1].Badge!.Text);
+        Assert.Null(entries[2].Badge); Assert.False(entries[2].Highlight);
+
+        var rerollAdvice = new RemnantAdvice(rows, null, null, RemnantAction.RerollLiquidVerisium, "REROLL (Liquid Verisium)");
+        Assert.NotNull(PricingOverlayRenderer.BuildBannerBadge(rerollAdvice, minimal));
+        var rerollEntries = PricingOverlayRenderer.BuildEntries(snapshot, prices, bounds, new(), rerollAdvice, minimal);
+        Assert.All(rerollEntries, e => { Assert.Null(e.Badge); Assert.False(e.Highlight); });
+    }
 }

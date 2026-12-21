@@ -10,6 +10,7 @@ public sealed class AdvisorOptions
     public bool ShowRemnantBanner { get; set; } = true;
     public bool ExperimentalGoldBorderDetection { get; set; } = true;
     public bool AllowOneTimeSoftAvoid { get; set; }
+    public bool MinimalBestOnly { get; set; }
     public string? HardAvoidRunes { get; set; } = "Bloodletting";
     public decimal MinKeepDropChaos { get; set; } = 2m;
     public Dictionary<string, string>? RuneTiers { get; set; }

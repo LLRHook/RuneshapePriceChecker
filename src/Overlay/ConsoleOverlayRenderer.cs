@@ -196,10 +196,12 @@ public sealed class PricingOverlayRenderer(
             var itemName = snapshot.ItemNames[i];
             var row = rows[i];
             var quote = pricesByItemName.TryGetValue(itemName, out var value) ? value : null;
-            var badge = BuildBadge(advice?.Rows.FirstOrDefault(a => a.RowIndex == i), advice?.BestPickRowIndex == i, advisor);
+            var isBest = advice?.BestPickRowIndex == i;
+            var minimal = advisor?.MinimalBestOnly == true;
+            var badge = BuildBadge(advice?.Rows.FirstOrDefault(a => a.RowIndex == i), isBest, advisor, advice);
             var segments = showPrices && quote is not null ? BuildTextSegments(quote, pricing) : [];
             if (segments.Count == 0 && badge is null) continue;
-            entries.Add(new OverlayRowEntry(row.Y, row.Height, segments, badge));
+            entries.Add(new OverlayRowEntry(row.Y, row.Height, segments, badge, Highlight: minimal && isBest && badge is not null));
         }
 
         return entries;
@@ -468,7 +470,7 @@ public sealed class PricingOverlayRenderer(
     }
 
     internal sealed record OverlayTextSegment(string Text, Color Color, float GlowStrength);
-    internal sealed record OverlayRowEntry(int RowY, int RowHeight, IReadOnlyList<OverlayTextSegment> Segments, AdvisorBadge? Badge = null)
+    internal sealed record OverlayRowEntry(int RowY, int RowHeight, IReadOnlyList<OverlayTextSegment> Segments, AdvisorBadge? Badge = null, bool Highlight = false)
     {
         public override string ToString() => $"Y={RowY} H={RowHeight} Segments={Segments.Count}";
     }
@@ -479,13 +481,18 @@ public sealed class PricingOverlayRenderer(
     }
     internal static bool ShouldDisplay(AppOptions app, AdvisorOptions? advisor) => !app.AllOverlaysDisabled && (app.PricingOverlay || advisor?.Enabled == true);
     internal sealed record AdvisorBadge(string Text, Color Fill, Color Border, Color Foreground, bool StrikePrice = false, string? Suffix = null);
-    internal static string? BuildBanner(RemnantAdvice? advice, AdvisorOptions? options) =>
-        options is { Enabled: true, ShowRemnantBanner: true }
-            ? advice?.ActionBanner ?? (advice?.RemnantWarning is { } warning ? "!!! " + warning + " !!!" : null)
-            : null;
+    internal static string? BuildBanner(RemnantAdvice? advice, AdvisorOptions? options)
+    {
+        if (options is not { Enabled: true, ShowRemnantBanner: true } || advice is null) return null;
+        if (options.MinimalBestOnly && advice.Action == RemnantAction.RunBest && advice.BestPickRowIndex is not null)
+            return null;
+        return advice.ActionBanner ?? (advice.RemnantWarning is { } warning ? "!!! " + warning + " !!!" : null);
+    }
     internal static AdvisorBadge? BuildBannerBadge(RemnantAdvice? advice, AdvisorOptions? options)
     {
         if (options is not { Enabled: true, ShowRemnantBanner: true } || advice is null) return null;
+        if (options.MinimalBestOnly && advice.Action == RemnantAction.RunBest && advice.BestPickRowIndex is not null)
+            return null;
         if (advice.ActionBanner is { } text)
         {
             return advice.Action switch
@@ -500,9 +507,17 @@ public sealed class PricingOverlayRenderer(
             ? new("!!! " + warning + " !!!", Color.FromArgb(185, 28, 28), Color.FromArgb(255, 92, 92), Color.White)
             : null;
     }
-    internal static AdvisorBadge? BuildBadge(RowRuneAdvice? row, bool best, AdvisorOptions? options)
+    internal static AdvisorBadge? BuildBadge(RowRuneAdvice? row, bool best, AdvisorOptions? options, RemnantAdvice? advice = null)
     {
         if (row is null || options?.Enabled != true) return null;
+        if (options.MinimalBestOnly)
+        {
+            if (!best) return null;
+            var rerolled = advice?.ActionBanner?.StartsWith("REROLLED", StringComparison.Ordinal) == true;
+            var tag = rerolled ? "\u25C0 REROLLED PICK" : "\u25C0 PICK";
+            var detail = !string.IsNullOrWhiteSpace(row.Text) ? $"{tag} \u2014 {row.Text}" : tag;
+            return new(detail, Color.FromArgb(20, 83, 45), Color.FromArgb(250, 204, 21), Color.FromArgb(250, 204, 21));
+        }
         var prefix = best && options.ShowBestPick ? "* BEST " : "";
         return row.Verdict switch
         {
@@ -618,8 +633,11 @@ public sealed class PricingOverlayRenderer(
             float Measure(string text) => graphics.MeasureString(text, _font, PointF.Empty, StringFormat.GenericTypographic).Width;
             _pillX = Math.Max(BaseOverlayWidth * scaleFactor, entries.Select(e => e.Segments.Sum(s => Measure(s.Text)) + 16 * scaleFactor).DefaultIfEmpty(0).Max());
             var pillWidth = entries.Select(e => e.Badge is { } b ? Measure(b.Text + b.Suffix) + 20 * scaleFactor : 0).DefaultIfEmpty(0).Max();
+            var highlightWidth = entries.Where(e => e.Highlight && e.Badge is not null)
+                .Select(e => e.Segments.Sum(s => Measure(s.Text)) + Measure(e.Badge!.Text + e.Badge.Suffix) + 34 * scaleFactor)
+                .DefaultIfEmpty(0).Max();
             var hasAdvisor = entries.Any(e => e.Badge is not null) || bannerText is not null;
-            var width = hasAdvisor ? (int)Math.Ceiling(Math.Max(_pillX + pillWidth, bannerText is null ? 0 : Measure(bannerText) + 24 * scaleFactor)) : (int)Math.Round(BaseOverlayWidth * scaleFactor);
+            var width = hasAdvisor ? (int)Math.Ceiling(Math.Max(Math.Max(_pillX + pillWidth, highlightWidth), bannerText is null ? 0 : Measure(bannerText) + 24 * scaleFactor)) : (int)Math.Round(BaseOverlayWidth * scaleFactor);
             var x = captureRegion.X + captureRegion.Width + 5;
             var screenTop = Screen.FromPoint(new Point(x, captureRegion.Y)).Bounds.Top;
             var bannerHeight = bannerText is null ? 0 : (int)Math.Ceiling(_font.GetHeight(graphics) + 12 * scaleFactor);
@@ -731,6 +749,25 @@ public sealed class PricingOverlayRenderer(
             foreach (var entry in entries)
             {
                 var y = Math.Max(0, _rowOffset + entry.RowY + ((entry.RowHeight - (int)_font.GetHeight(e.Graphics)) / 2));
+                if (entry.Highlight && entry.Badge is { } hlBadge)
+                {
+                    var segW = entry.Segments.Sum(s => e.Graphics.MeasureString(s.Text, _font, PointF.Empty, StringFormat.GenericTypographic).Width);
+                    var badgeSize = e.Graphics.MeasureString(hlBadge.Text + hlBadge.Suffix, _font, PointF.Empty, StringFormat.GenericTypographic);
+                    var gap = entry.Segments.Count > 0 ? 12 * _scaleFactor : 0f;
+                    var boxW = segW + gap + badgeSize.Width + 18 * _scaleFactor;
+                    var boxH = Math.Max(badgeSize.Height, _font.GetHeight(e.Graphics)) + 8 * _scaleFactor;
+                    var rect = new RectangleF(1, Math.Max(0, y - 4 * _scaleFactor), boxW, boxH);
+                    using var fill = new SolidBrush(hlBadge.Fill);
+                    using var border = new Pen(hlBadge.Border, 3);
+                    e.Graphics.FillRectangle(fill, rect);
+                    e.Graphics.DrawRectangle(border, rect.X, rect.Y, rect.Width, rect.Height);
+                    var hx = 8f * _scaleFactor;
+                    foreach (var segment in entry.Segments)
+                        hx += DrawOutlinedText(e.Graphics, segment.Text, _font, segment.Color, segment.GlowStrength, hx, y);
+                    using var textBrush = new SolidBrush(hlBadge.Foreground);
+                    e.Graphics.DrawString(hlBadge.Text, _font, textBrush, hx + gap, y, StringFormat.GenericTypographic);
+                    continue;
+                }
                 var x = 2f;
                 foreach (var segment in entry.Segments)
                 {
