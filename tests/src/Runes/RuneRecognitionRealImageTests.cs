@@ -107,4 +107,28 @@ public class RuneRecognitionRealImageTests(ITestOutputHelper output)
         var rows = new RuneTileLocator().Locate(image, Centers.Select(y => y + 36).ToArray(), 1080, 49, true);
         for (var i = 0; i < 8; i++) Assert.Equal(Truth[i], rows[i].Tiles.Select(t => t.RuneName));
     }
+    [Fact]
+    public void Real1440pGoldCarryScreenshotRecognizesAll24TilesAndConfirmsGoldColumnZero()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root != null && !File.Exists(Path.Combine(root.FullName, "RuneshapePriceChecker.csproj"))) root = root.Parent;
+        var path = Path.Combine(root!.FullName, "tests", "fixtures", "real-gold-1440p.png");
+        using var image = new Bitmap(path);
+        var rowCenters = Enumerable.Range(0, 7).Select(i => 92 + i * 63).ToArray();
+        var rewards = new[] { "1x Cyclonic Alloy", "3x Orb of Alchemy", "3x Glassblower's Bauble", "1x Expansive Alloy", "2x Glassblower's Bauble", "3x Regal Orb", "2x Exalted Orb" };
+        var rows = new RuneBorderClassifier().Classify(image, new RuneTileLocator().Locate(image, rowCenters, 1440, 14));
+        var advice = new RemnantAdvisor().Evaluate(new LeagueWindowSnapshot(rewards, DateTimeOffset.UtcNow, RowRunes: rows), new AdvisorOptions());
+        for (var i = 0; i < rows.Count; i++)
+            output.WriteLine($"{i} ({rewards[i]}): [{advice.Rows[i].Verdict}] {advice.Rows[i].Text} | " + string.Join("; ", rows[i].Tiles.Select(t => $"{t.RuneName ?? "?"} {t.Bounds} {t.BorderKind} RB={t.RedMinusBlue} M={t.MaxChannel}")));
+        Assert.Equal(24, rows.Sum(r => r.Tiles.Count));
+        Assert.All(rows, r =>
+        {
+            Assert.Equal(GoldDetectionConfidence.Confirmed, r.GoldConfidence);
+            Assert.Equal(RuneBorderKind.GoldCarry, r.Tiles[0].BorderKind);
+            Assert.Equal(RuneBorderKind.Plain, r.Tiles[1].BorderKind);
+            Assert.Equal(RuneBorderKind.BlueInscribed, r.Tiles[2].BorderKind);
+            if (r.Tiles.Count > 3) Assert.Equal(RuneBorderKind.Plain, r.Tiles[3].BorderKind);
+            Assert.All(r.Tiles, t => Assert.Equal(RuneMatchKind.Recognized, t.MatchKind));
+        });
+    }
 }
