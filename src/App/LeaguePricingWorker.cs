@@ -66,7 +66,7 @@ public sealed class LeaguePricingWorker(
                 logger.LogDebug("PoE2 foreground confirmed — starting OCR pipeline.");
                 return true;
             }
-            await Task.Delay(1000, ct).ConfigureAwait(false);
+            await Task.Delay(100, ct).ConfigureAwait(false);
         }
         return false;
     }
@@ -80,6 +80,7 @@ public sealed class LeaguePricingWorker(
     private PricingCacheOptions? _lastRenderedPricingOptions;
     private OcrOptions? _lastRenderedOcrOptions;
     private AppOptions? _lastRenderedAppOptions;
+    private AdvisorOptions? _lastRenderedAdvisorOptions;
     private double _lastOcrDurationMs;
     private bool _poe2WasRunning; // tracks whether PoE2 was ever seen running
     private readonly RemnantAdvisor _remnantAdvisor = new();
@@ -237,18 +238,20 @@ public sealed class LeaguePricingWorker(
                 }
 
                 // Skip all overlay work when snapshot content unchanged (same items, same positions)
-                var snapshotHash = ComputeSnapshotHash(snapshot) + System.Text.Json.JsonSerializer.Serialize(advisorOptions?.CurrentValue ?? new AdvisorOptions());
+                var snapshotHash = ComputeSnapshotHash(snapshot);
                 var renderedRegion = windowResolution.CurrentCaptureRegion;
                 var pricingRevision = pricingCache.Revision;
                 var pricingReady = pricingCache.IsReady;
                 var currentPricingOptions = pricingOptions.CurrentValue;
                 var currentOcrOptions = ocrOptions.CurrentValue;
                 var currentAppOptions = appOptions.CurrentValue;
+                var currentAdvisorOptions = advisorOptions?.CurrentValue;
                 if (snapshotHash == _lastSnapshotHash && renderedRegion == _lastRenderedRegion &&
                     pricingRevision == _lastPricingRevision && pricingReady == _lastPricingReady &&
                     ReferenceEquals(currentPricingOptions, _lastRenderedPricingOptions) &&
                     ReferenceEquals(currentOcrOptions, _lastRenderedOcrOptions) &&
-                    ReferenceEquals(currentAppOptions, _lastRenderedAppOptions))
+                    ReferenceEquals(currentAppOptions, _lastRenderedAppOptions) &&
+                    ReferenceEquals(currentAdvisorOptions, _lastRenderedAdvisorOptions))
                 {
                     // Still need to handle interface-not-detected hiding
                     if (ocrOptions.CurrentValue.HideDebugOverlayWhenInterfaceNotDetected && !snapshot.InterfaceDetected)
@@ -406,7 +409,7 @@ public sealed class LeaguePricingWorker(
                 if (dashboard.Metrics is { } m)
                     m.DebugOverlayActive = ocrOptions.CurrentValue.DebugOverlay;
                 logger.LogTrace("Worker: calling Render");
-                var displayOptions = advisorOptions?.CurrentValue ?? new AdvisorOptions();
+                var displayOptions = currentAdvisorOptions ?? new AdvisorOptions();
                 var advice = _rerollTracker.Evaluate(_remnantAdvisor, snapshot, displayOptions, chaosPricesByRowIndex, pricingCache.DivineOrbChaosValue);
                 if (!overlayRenderer.TryRender(snapshot, prices, advice, displayOptions))
                     continue;
@@ -417,6 +420,7 @@ public sealed class LeaguePricingWorker(
                 _lastRenderedPricingOptions = currentPricingOptions;
                 _lastRenderedOcrOptions = currentOcrOptions;
                 _lastRenderedAppOptions = currentAppOptions;
+                _lastRenderedAdvisorOptions = currentAdvisorOptions;
                 logger.LogTrace("Worker: Render complete");
             }
             catch (Exception ex)

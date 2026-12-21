@@ -43,6 +43,66 @@ internal static class OcrPipeline
         }
     }
 
+    public static (int[] Ys, int[] Heights) DetectRowPositionsBinary(byte[] binary, int width, int height, Rectangle? contentCrop)
+    {
+        var scanRegion = contentCrop ?? new Rectangle(0, 0, width, height);
+        var scanX = scanRegion.X;
+        var scanW = scanRegion.Width;
+        var scanY = scanRegion.Y;
+        var scanH = scanRegion.Height;
+
+        const int threshold = 2;
+        const int minWidthPixels = 2;
+        var widthThreshold = Math.Max(minWidthPixels, (int)(scanW * 0.03));
+
+        var blackCounts = new int[scanH];
+        for (var y = 0; y < scanH; y++)
+        {
+            var rowOffset = (scanY + y) * width + scanX;
+            var count = 0;
+            for (var x = 0; x < scanW; x++)
+                if (binary[rowOffset + x] < 128) count++;
+            blackCounts[y] = count >= widthThreshold ? count : 0;
+        }
+
+        List<(int Start, int End)> regions = [];
+        var inRow = false;
+        var regionStart = 0;
+        for (var y = 0; y < scanH; y++)
+        {
+            if (blackCounts[y] >= threshold)
+            {
+                if (!inRow) { regionStart = y; inRow = true; }
+            }
+            else
+            {
+                if (inRow && y - regionStart >= 4) regions.Add((regionStart, y - 1));
+                inRow = false;
+            }
+        }
+        if (inRow && scanH - regionStart >= 4) regions.Add((regionStart, scanH - 1));
+        if (regions.Count == 0) return ([], []);
+
+        var merged = new List<(int Start, int End)> { regions[0] };
+        for (var r = 1; r < regions.Count; r++)
+        {
+            var (Start, End) = merged[^1];
+            if (regions[r].Start - End <= 10) merged[^1] = (Start, regions[r].End);
+            else merged.Add(regions[r]);
+        }
+
+        var result = new int[merged.Count];
+        var heights = new int[merged.Count];
+        for (var r = 0; r < merged.Count; r++)
+        {
+            var top = Math.Max(0, scanY + merged[r].Start - 4);
+            var bottom = Math.Min(height - 1, scanY + merged[r].End + 4);
+            result[r] = top;
+            heights[r] = bottom - top + 1;
+        }
+        return (result, heights);
+    }
+
     public static (int[] Ys, int[] Heights) DetectRowPositions(byte[] bytes, int width, int height, int stride, Rectangle? contentCrop)
     {
         var scanRegion = contentCrop ?? new Rectangle(0, 0, width, height);

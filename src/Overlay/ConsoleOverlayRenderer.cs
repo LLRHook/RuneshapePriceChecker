@@ -513,9 +513,7 @@ public sealed class PricingOverlayRenderer(
         if (options.MinimalBestOnly)
         {
             if (!best) return null;
-            var rerolled = advice?.ActionBanner?.StartsWith("REROLLED", StringComparison.Ordinal) == true;
-            var tag = rerolled ? "\u25C0 REROLLED PICK" : "\u25C0 PICK";
-            var detail = !string.IsNullOrWhiteSpace(row.Text) ? $"{tag} \u2014 {row.Text}" : tag;
+            var detail = !string.IsNullOrWhiteSpace(row.Text) ? $"\u25C0 PICK \u2014 {row.Text}" : "\u25C0 PICK";
             return new(detail, Color.FromArgb(20, 83, 45), Color.FromArgb(250, 204, 21), Color.FromArgb(250, 204, 21));
         }
         var prefix = best && options.ShowBestPick ? "* BEST " : "";

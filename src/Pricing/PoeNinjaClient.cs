@@ -38,14 +38,17 @@ public sealed class PoeNinjaClient(HttpClient httpClient, IOptionsMonitor<Pricin
         decimal currencyMaxChaos = 0m;
 
         var encodedLeague = Uri.EscapeDataString(league);
-
         var baseUri = new Uri(PoeNinjaBaseUrl, UriKind.Absolute);
 
-        foreach (var type in DefaultIncludedTypes)
+        async Task<(string Type, List<(string Key, decimal Price)> Exact, List<(string CatKey, decimal Price)> UniqueCats, decimal MinCurr, decimal MaxCurr, bool Failed)> FetchTypeAsync(string type)
         {
             var endpoint = GetEndpointForType(type);
             var encodedType = Uri.EscapeDataString(type);
             var requestPath = $"/{endpoint}?league={encodedLeague}&type={encodedType}";
+            var exact = new List<(string Key, decimal Price)>();
+            var uniqueCats = new List<(string CatKey, decimal Price)>();
+            decimal minCurr = 0m, maxCurr = 0m;
+
             for (var attempt = 0; attempt < 3; attempt++)
             {
                 if (attempt > 0)
@@ -54,7 +57,6 @@ public sealed class PoeNinjaClient(HttpClient httpClient, IOptionsMonitor<Pricin
                 try
                 {
                     var requestUri = new Uri(baseUri, requestPath);
-
                     using var response = await httpClient.GetAsync(requestUri, cancellationToken).ConfigureAwait(false);
                     _ = response.EnsureSuccessStatusCode();
 
@@ -62,32 +64,25 @@ public sealed class PoeNinjaClient(HttpClient httpClient, IOptionsMonitor<Pricin
                     using var document = await JsonDocument.ParseAsync(contentStream, cancellationToken: cancellationToken).ConfigureAwait(false);
                     var primaryToChaosMultiplier = ResolvePrimaryToChaosMultiplier(document.RootElement);
 
-                    var parsedCount = 0;
                     if (!document.RootElement.TryGetProperty("lines", out var lines) || lines.ValueKind != JsonValueKind.Array)
                     {
                         logger.LogWarning("Poe.ninja returned no 'lines' array for type {Type}.", type);
-                        if (attempt == 2) return FailedSnapshot();
+                        if (attempt == 2) return (type, exact, uniqueCats, minCurr, maxCurr, true);
                         continue;
                     }
 
+                    var parsedCount = 0;
                     foreach (var line in lines.EnumerateArray())
                     {
                         if (!TryExtractPrice(line, primaryToChaosMultiplier, out var chaosPrice))
-                        {
                             continue;
-                        }
 
-                        var keys = ExtractCandidateKeys(line);
                         var addedAny = false;
-                        foreach (var key in keys)
+                        foreach (var key in ExtractCandidateKeys(line))
                         {
                             var normalized = InMemoryPricingCache.Normalize(key);
-                            if (string.IsNullOrWhiteSpace(normalized))
-                            {
-                                continue;
-                            }
-
-                            exactPrices[normalized] = chaosPrice;
+                            if (string.IsNullOrWhiteSpace(normalized)) continue;
+                            exact.Add((normalized, chaosPrice));
                             addedAny = true;
                         }
 
@@ -96,48 +91,56 @@ public sealed class PoeNinjaClient(HttpClient httpClient, IOptionsMonitor<Pricin
                         {
                             var categoryKey = InMemoryPricingCache.Normalize($"Unique {category}");
                             if (!string.IsNullOrWhiteSpace(categoryKey))
-                            {
-                                if (uniqueCategoryRanges.TryGetValue(categoryKey, out var existingRange))
-                                {
-                                    uniqueCategoryRanges[categoryKey] =
-                                        (Math.Min(existingRange.MinChaos, chaosPrice), Math.Max(existingRange.MaxChaos, chaosPrice));
-                                }
-                                else
-                                {
-                                    uniqueCategoryRanges[categoryKey] = (chaosPrice, chaosPrice);
-                                }
-                            }
+                                uniqueCats.Add((categoryKey, chaosPrice));
                         }
 
-                        if (addedAny)
-                        {
-                            parsedCount++;
-                        }
-
+                        if (addedAny) parsedCount++;
                         if (type.Equals("Currency", StringComparison.OrdinalIgnoreCase) && chaosPrice > 0m)
                         {
-                            if (currencyMinChaos == 0m || chaosPrice < currencyMinChaos)
-                                currencyMinChaos = chaosPrice;
-                            if (chaosPrice > currencyMaxChaos)
-                                currencyMaxChaos = chaosPrice;
+                            if (minCurr == 0m || chaosPrice < minCurr) minCurr = chaosPrice;
+                            if (chaosPrice > maxCurr) maxCurr = chaosPrice;
                         }
                     }
 
                     logger.LogInformation("Poe.ninja: fetched {Count} prices for type {Type}.", parsedCount, type);
-                    break;
+                    return (type, exact, uniqueCats, minCurr, maxCurr, false);
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
                 catch (HttpRequestException ex)
                 {
                     logger.LogWarning("PoeNinja: HTTP {Status} fetching {Type} (league={League}), attempt {Attempt}/3", (int?)ex.StatusCode, type, pricingOptions.League, attempt + 1);
-                    if (attempt == 2) return FailedSnapshot();
+                    if (attempt == 2) return (type, exact, uniqueCats, minCurr, maxCurr, true);
                 }
                 catch (Exception ex)
                 {
                     logger.LogWarning(ex, "PoeNinja: failed to parse {Type}, attempt {Attempt}/3", type, attempt + 1);
-                    if (attempt == 2) return FailedSnapshot();
+                    if (attempt == 2) return (type, exact, uniqueCats, minCurr, maxCurr, true);
                 }
             }
+            return (type, exact, uniqueCats, minCurr, maxCurr, true);
+        }
+
+        // Fetch Currency first so a bad league/outage fails fast without hammering remaining endpoints,
+        // then fetch all 7 other categories concurrently (~4x faster startup).
+        var first = await FetchTypeAsync(DefaultIncludedTypes[0]).ConfigureAwait(false);
+        if (first.Failed) return FailedSnapshot();
+
+        var restTasks = DefaultIncludedTypes.Skip(1).Select(FetchTypeAsync).ToArray();
+        var restResults = await Task.WhenAll(restTasks).ConfigureAwait(false);
+
+        foreach (var r in new[] { first }.Concat(restResults))
+        {
+            if (r.Failed) return FailedSnapshot();
+            foreach (var (k, p) in r.Exact) exactPrices[k] = p;
+            foreach (var (catKey, chaosPrice) in r.UniqueCats)
+            {
+                if (uniqueCategoryRanges.TryGetValue(catKey, out var existingRange))
+                    uniqueCategoryRanges[catKey] = (Math.Min(existingRange.MinChaos, chaosPrice), Math.Max(existingRange.MaxChaos, chaosPrice));
+                else
+                    uniqueCategoryRanges[catKey] = (chaosPrice, chaosPrice);
+            }
+            if (r.MinCurr > 0m && (currencyMinChaos == 0m || r.MinCurr < currencyMinChaos)) currencyMinChaos = r.MinCurr;
+            if (r.MaxCurr > currencyMaxChaos) currencyMaxChaos = r.MaxCurr;
         }
 
         var divineOrbChaosValue = exactPrices.TryGetValue(DivineOrbKey, out var divineValue) && divineValue > 0m

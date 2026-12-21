@@ -138,6 +138,8 @@ internal sealed class RunePixels
 {
     private readonly byte[] _pixels;
     private readonly int _stride;
+    internal byte[] RawBytes => _pixels;
+    internal int Stride => _stride;
     public int Width { get; }
     public int Height { get; }
     public RunePixels(Bitmap bitmap)

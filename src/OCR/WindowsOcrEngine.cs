@@ -159,6 +159,95 @@ internal sealed class WindowsOcrEngine
         }
     }
 
+    /// <summary>
+    /// Builds 3x upscaled + 2px white-bordered Bgra8 SoftwareBitmaps straight from a 1bpp-as-byte binary mask
+    /// (zero GDI+ Bitmaps, zero Clone/Upscale/LockBits) and recognizes all rows concurrently across the engine pool.
+    /// </summary>
+    public string[] RecognizeRowsFromBinary(byte[] binary, int srcWidth, int srcHeight, Rectangle? contentCrop, int[] rowYs, int[] rowHeights)
+    {
+        var count = rowYs.Length;
+        if (count == 0) return [];
+        EnsurePoolSize(count);
+
+        const int scale = 3;
+        const int border = 2;
+        var cropX = contentCrop?.X ?? 0;
+        var cropW = contentCrop?.Width > 0 ? Math.Min(contentCrop.Value.Width, srcWidth - cropX) : srcWidth;
+        if (cropW <= 0) cropW = Math.Min(200, srcWidth);
+        var padX = Math.Max(0, cropX - 4);
+        var padW = Math.Min(cropW + 8, srcWidth - padX);
+        var dstW = (padW * scale) + (border * 2);
+
+        var softwareBitmaps = new SoftwareBitmap[count];
+        var output = new string[count];
+        try
+        {
+            for (var i = 0; i < count; i++)
+            {
+                var rowY = Math.Clamp(rowYs[i], 0, Math.Max(0, srcHeight - 1));
+                var rowH = Math.Clamp(rowHeights[i], 1, srcHeight - rowY);
+                var dstH = (rowH * scale) + (border * 2);
+                var bgra = new byte[dstW * dstH * 4];
+                Array.Fill(bgra, (byte)255);
+
+                for (var sy = 0; sy < rowH; sy++)
+                {
+                    var srcRow = (rowY + sy) * srcWidth + padX;
+                    for (var sx = 0; sx < padW; sx++)
+                    {
+                        if (binary[srcRow + sx] >= 128) continue;
+                        var baseDx = border + (sx * scale);
+                        var baseDy = border + (sy * scale);
+                        for (var dy = 0; dy < scale; dy++)
+                        {
+                            var dstOff = ((baseDy + dy) * dstW + baseDx) * 4;
+                            for (var dx = 0; dx < scale; dx++)
+                            {
+                                bgra[dstOff] = 0;
+                                bgra[dstOff + 1] = 0;
+                                bgra[dstOff + 2] = 0;
+                                bgra[dstOff + 3] = 255;
+                                dstOff += 4;
+                            }
+                        }
+                    }
+                }
+
+                softwareBitmaps[i] = SoftwareBitmap.CreateCopyFromBuffer(
+                    bgra.AsBuffer(), BitmapPixelFormat.Bgra8, dstW, dstH, BitmapAlphaMode.Premultiplied);
+            }
+
+            var poolCount = _enginePool.Count;
+            for (var offset = 0; offset < count; offset += poolCount)
+            {
+                var batch = Math.Min(poolCount, count - offset);
+                var tasks = new Task<OcrResult>[batch];
+                for (var j = 0; j < batch; j++)
+                    tasks[j] = _enginePool[j].RecognizeAsync(softwareBitmaps[offset + j]).AsTask();
+                var ocrResults = Task.WhenAll(tasks).GetAwaiter().GetResult();
+                for (var j = 0; j < batch; j++)
+                {
+                    var lines = ocrResults[j].Lines;
+                    if (lines.Count == 0) { output[offset + j] = string.Empty; continue; }
+                    var lineTexts = new string[lines.Count];
+                    for (var l = 0; l < lines.Count; l++)
+                    {
+                        var words = lines[l].Words;
+                        var ws = new string[words.Count];
+                        for (var w = 0; w < words.Count; w++) ws[w] = words[w].Text;
+                        lineTexts[l] = string.Join(" ", ws);
+                    }
+                    output[offset + j] = string.Join("\n", lineTexts);
+                }
+            }
+            return output;
+        }
+        finally
+        {
+            for (var i = 0; i < count; i++) softwareBitmaps[i]?.Dispose();
+        }
+    }
+
     public string[] RecognizeBatch(IReadOnlyList<Bitmap> bitmaps)
     {
         var count = bitmaps.Count;

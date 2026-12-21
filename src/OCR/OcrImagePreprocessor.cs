@@ -45,31 +45,46 @@ internal static class OcrImagePreprocessor
             source.UnlockBits(srcData);
         }
 
-        // Flat 1D byte array for mask: 0=discard, 1=keep. Better cache locality than bool[,].
-        var keep = new byte[width * height];
-
-        // First pass: for each sufficiently dark pixel, mark a neighborhood as kept.
-        // At 1440p+ the game renders more detail, so use a stricter threshold (13)
-        // to avoid picking up rune/UI noise as text rows. on 1080p and lower, 15 is fine.
+        // Separable 1D horizontal + vertical dilation (radius 6) — 13x fewer writes than a 13x13 box loop.
         var blackThreshold = width >= 600 ? 13 : 15;
+        var horiz = new byte[width * height];
         for (var y = 0; y < height; y++)
         {
             var rowOffset = y * stride;
+            var hRow = y * width;
+            var remain = 0;
             for (var x = 0; x < width; x++)
             {
                 var idx = rowOffset + (x * 3);
-                if (srcBytes[idx] > blackThreshold || srcBytes[idx + 1] > blackThreshold || srcBytes[idx + 2] > blackThreshold)
-                    continue;
-
-                var y0 = Math.Max(0, y - 6);
-                var y1 = Math.Min(height - 1, y + 6);
-                var x0 = Math.Max(0, x - 6);
-                var x1 = Math.Min(width - 1, x + 6);
-                for (var ny = y0; ny <= y1; ny++)
+                if (srcBytes[idx] <= blackThreshold && srcBytes[idx + 1] <= blackThreshold && srcBytes[idx + 2] <= blackThreshold)
                 {
-                    var keepNY = ny * width;
-                    for (var nx = x0; nx <= x1; nx++)
-                        keep[keepNY + nx] = 1;
+                    var x0 = Math.Max(0, x - 6);
+                    for (var nx = x0; nx <= x; nx++) horiz[hRow + nx] = 1;
+                    remain = 6;
+                }
+                else if (remain > 0)
+                {
+                    horiz[hRow + x] = 1;
+                    remain--;
+                }
+            }
+        }
+        var keep = new byte[width * height];
+        for (var x = 0; x < width; x++)
+        {
+            var remain = 0;
+            for (var y = 0; y < height; y++)
+            {
+                if (horiz[(y * width) + x] != 0)
+                {
+                    var y0 = Math.Max(0, y - 6);
+                    for (var ny = y0; ny <= y; ny++) keep[(ny * width) + x] = 1;
+                    remain = 6;
+                }
+                else if (remain > 0)
+                {
+                    keep[(y * width) + x] = 1;
+                    remain--;
                 }
             }
         }
@@ -648,6 +663,150 @@ internal static class OcrImagePreprocessor
         var bottomRight = integral[((y1 + 1) * integralWidth) + x1 + 1];
 
         return (bottomRight - bottomLeft - topRight + topLeft) / Math.Max(1, area);
+    }
+
+    /// <summary>
+    /// Fused zero-Bitmap preprocessing over the text column only (right of PanelLeftFraction).
+    /// Returns a 1-byte-per-pixel binary mask (0 = black text, 255 = white background).
+    /// </summary>
+    internal static byte[] PreprocessTextRegionBytes(byte[] bgrBytes, int width, int height, int stride, OcrOptions options)
+    {
+        var total = width * height;
+        var binary = new byte[total];
+        Array.Fill(binary, (byte)255);
+        if (width <= 0 || height <= 0) return binary;
+
+        var startX = Math.Clamp((int)(width * options.PanelLeftFraction) - 6, 0, width - 1);
+        var blackThreshold = width >= 600 ? 13 : 15;
+
+        // 1. Separable 1D dilation (radius 6) restricted to [startX..width)
+        var horiz = new byte[total];
+        for (var y = 0; y < height; y++)
+        {
+            var rowOffset = y * stride;
+            var hRow = y * width;
+            var remain = 0;
+            for (var x = startX; x < width; x++)
+            {
+                var idx = rowOffset + (x * 3);
+                if (bgrBytes[idx] <= blackThreshold && bgrBytes[idx + 1] <= blackThreshold && bgrBytes[idx + 2] <= blackThreshold)
+                {
+                    var x0 = Math.Max(startX, x - 6);
+                    for (var nx = x0; nx <= x; nx++) horiz[hRow + nx] = 1;
+                    remain = 6;
+                }
+                else if (remain > 0)
+                {
+                    horiz[hRow + x] = 1;
+                    remain--;
+                }
+            }
+        }
+
+        var keep = new byte[total];
+        for (var x = startX; x < width; x++)
+        {
+            var remain = 0;
+            for (var y = 0; y < height; y++)
+            {
+                if (horiz[(y * width) + x] != 0)
+                {
+                    var y0 = Math.Max(0, y - 6);
+                    for (var ny = y0; ny <= y; ny++) keep[(ny * width) + x] = 1;
+                    remain = 6;
+                }
+                else if (remain > 0)
+                {
+                    keep[(y * width) + x] = 1;
+                    remain--;
+                }
+            }
+        }
+
+        // 2. Build grayscale array (non-kept & bright-yellow pixels become 255 white)
+        var gray = new byte[total];
+        Array.Fill(gray, (byte)255);
+        for (var y = 0; y < height; y++)
+        {
+            var srcRow = y * stride;
+            var rowOff = y * width;
+            for (var x = startX; x < width; x++)
+            {
+                if (keep[rowOff + x] == 0) continue;
+                var si = srcRow + (x * 3);
+                var b = bgrBytes[si];
+                var g = bgrBytes[si + 1];
+                var r = bgrBytes[si + 2];
+                if (r > 200 && g > 200 && b < 100) { keep[rowOff + x] = 0; continue; }
+                gray[rowOff + x] = (byte)(((77 * r) + (150 * g) + (29 * b)) >> 8);
+            }
+        }
+
+        // 3. Integral image + adaptive binarization + text color filter
+        var threshold = Math.Clamp(options.BinarizationThreshold, 0, 255);
+        var kernelRadius = Math.Clamp(Math.Min(width, height) / 40, 4, 10);
+        var contrastBias = Math.Clamp((threshold - 100) / 6, 6, 20);
+        var filterColor = options.EnableTextColorFiltering;
+        var tolSq = options.TextColorTolerance * options.TextColorTolerance;
+        var integral = BuildIntegralImage(gray, width, height);
+
+        for (var y = 0; y < height; y++)
+        {
+            var rowOff = y * width;
+            var srcRow = y * stride;
+            for (var x = startX; x < width; x++)
+            {
+                if (keep[rowOff + x] == 0) continue;
+                var mean = GetLocalMean(integral, width, height, x, y, kernelRadius);
+                if (gray[rowOff + x] + contrastBias >= mean) continue;
+                if (filterColor)
+                {
+                    var si = srcRow + (x * 3);
+                    var b = bgrBytes[si];
+                    var g = bgrBytes[si + 1];
+                    var r = bgrBytes[si + 2];
+                    var lum = ((299 * r) + (587 * g) + (114 * b)) / 1000;
+                    if (lum > options.TextColorMaxLuminance) continue;
+                    var dr = r - options.TextColorTargetR;
+                    var dg = g - options.TextColorTargetG;
+                    var db = b - options.TextColorTargetB;
+                    if ((dr * dr) + (dg * dg) + (db * db) > tolSq)
+                    {
+                        var spread = Math.Max(r, Math.Max(g, b)) - Math.Min(r, Math.Min(g, b));
+                        if (spread > options.TextColorMaxChannelSpread) continue;
+                    }
+                }
+                binary[rowOff + x] = 0;
+            }
+        }
+
+        RemoveIsolatedBlackNoise(binary, width, height);
+        return binary;
+    }
+
+    internal static Rectangle? FindContentBoundsBinary(byte[] binary, int width, int height, int textColStart)
+    {
+        var minX = width; var minY = height; var maxX = 0; var maxY = 0;
+        var startX = Math.Clamp(textColStart, 0, width);
+        for (var y = 0; y < height; y++)
+        {
+            var row = y * width;
+            for (var x = startX; x < width; x++)
+            {
+                if (binary[row + x] >= 128) continue;
+                if (x < minX) minX = x;
+                if (y < minY) minY = y;
+                if (x > maxX) maxX = x;
+                if (y > maxY) maxY = y;
+            }
+        }
+        if (minX > maxX) return null;
+        const int margin = 4;
+        minX = Math.Max(startX, minX - margin);
+        minY = Math.Max(0, minY - margin);
+        maxX = Math.Min(width - 1, maxX + margin);
+        maxY = Math.Min(height - 1, maxY + margin);
+        return new Rectangle(minX, minY, Math.Max(1, maxX - minX + 1), Math.Max(1, maxY - minY + 1));
     }
 
     private static void RemoveIsolatedBlackNoise(byte[] pixels, int width, int height)

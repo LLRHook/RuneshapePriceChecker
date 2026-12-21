@@ -168,8 +168,12 @@ public sealed class OcrLeagueWindowReader : ILeagueWindowReader, IDisposable
     private readonly OcrPerfTiming _perf = new();
     private readonly DebugMetricsCollector _metrics;
 
-    // The preprocessed bitmap is retained for per-row filtering until the next cycle.
+    // The preprocessed bitmap (or fused binary mask on the fast Windows OCR path) is retained for per-row filtering.
     private Bitmap? _lastPreprocessedBitmap;
+    private byte[]? _lastBinaryMask;
+    private int _lastBinaryWidth;
+    private int _lastBinaryHeight;
+    private int _controllerProbeCounter;
     private readonly List<Rectangle> _retryRegions = [];
     private readonly List<Rectangle> _rejectedRegions = [];
     private int[] _lastOcrRowHeights = [];
@@ -305,40 +309,28 @@ public sealed class OcrLeagueWindowReader : ILeagueWindowReader, IDisposable
             _retryRegions.Clear();
             _rejectedRegions.Clear();
             var validRowMask = new bool[_lastOcrRowYPositions.Length > 0 ? _lastOcrRowYPositions.Length : 0];
-            if (_lastOcrRowYPositions.Length > 0 && _lastPreprocessedBitmap is not null)
+            if (_lastOcrRowYPositions.Length > 0 && (_lastBinaryMask is not null || _lastPreprocessedBitmap is not null))
             {
-                var pbmp = _lastPreprocessedBitmap;
-                var rect = new Rectangle(0, 0, pbmp.Width, pbmp.Height);
-                // Only keep rows whose content extends to the rightmost 15% of
-                // the capture region — narrow clusters near the left are rune
-                // icons, not real text.
-                var rightEdgeThreshold = (int)(pbmp.Width * 0.85);
-                var data = pbmp.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
-                try
+                var bw = _lastBinaryMask is not null ? _lastBinaryWidth : _lastPreprocessedBitmap!.Width;
+                var bh = _lastBinaryMask is not null ? _lastBinaryHeight : _lastPreprocessedBitmap!.Height;
+                var rightEdgeThreshold = (int)(bw * 0.85);
+                var textColStart = (int)(bw * _options.CurrentValue.PanelLeftFraction);
+
+                void EvaluateMask(byte[] buf, int rowStride, int bpp)
                 {
-                    var stride = data.Stride;
-                    var bytes = new byte[Math.Abs(stride) * pbmp.Height];
-                    Marshal.Copy(data.Scan0, bytes, 0, bytes.Length);
-
-                    // Text column starts at PanelLeftFraction — don't scan left of it
-                    var textColStart = (int)(pbmp.Width * _options.CurrentValue.PanelLeftFraction);
-
                     for (var i = 0; i < _lastOcrRowYPositions.Length; i++)
                     {
                         var y = _lastOcrRowYPositions[i];
                         var h = i < _lastOcrRowHeights.Length ? _lastOcrRowHeights[i] : 16;
-                        var yEnd = Math.Min(y + h, pbmp.Height);
-
-                        // Find leftmost and rightmost dark pixel within this row band,
-                        // but only within the text column (right of the yellow dashed line)
-                        var minX = pbmp.Width;
+                        var yEnd = Math.Min(y + h, bh);
+                        var minX = bw;
                         var maxX = 0;
                         for (var ry = y; ry < yEnd; ry++)
                         {
-                            var rowOffset = ry * stride;
-                            for (var rx = textColStart; rx < pbmp.Width; rx++)
+                            var rowOffset = ry * rowStride;
+                            for (var rx = textColStart; rx < bw; rx++)
                             {
-                                if (bytes[rowOffset + (rx * 3)] < 128)
+                                if (buf[rowOffset + (rx * bpp)] < 128)
                                 {
                                     if (rx < minX) minX = rx;
                                     if (rx > maxX) maxX = rx;
@@ -350,13 +342,9 @@ public sealed class OcrLeagueWindowReader : ILeagueWindowReader, IDisposable
                         {
                             const int margin = 4;
                             var boxX = Math.Max(0, minX - margin);
-                            var boxW = Math.Min(pbmp.Width - boxX, maxX - minX + (margin * 2));
+                            var boxW = Math.Min(bw - boxX, maxX - minX + (margin * 2));
                             var right = boxX + boxW;
                             var box = new Rectangle(boxX, y, boxW, h);
-
-                            // Only keep rows whose content reaches the rightmost
-                            // portion of the capture region — real text spans most
-                            // of the width, rune icons don't.
                             if (right >= rightEdgeThreshold)
                             {
                                 validRowMask[i] = true;
@@ -373,15 +361,31 @@ public sealed class OcrLeagueWindowReader : ILeagueWindowReader, IDisposable
                         }
                         else
                         {
-                            // Fallback: use full width (always valid)
                             validRowMask[i] = true;
-                            _retryRegions.Add(new Rectangle(0, y, pbmp.Width, h));
+                            _retryRegions.Add(new Rectangle(0, y, bw, h));
                         }
                     }
                 }
-                finally
+
+                if (_lastBinaryMask is not null)
                 {
-                    pbmp.UnlockBits(data);
+                    EvaluateMask(_lastBinaryMask, bw, 1);
+                }
+                else
+                {
+                    var pbmp = _lastPreprocessedBitmap!;
+                    var rect = new Rectangle(0, 0, pbmp.Width, pbmp.Height);
+                    var data = pbmp.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+                    try
+                    {
+                        var bytes = new byte[Math.Abs(data.Stride) * pbmp.Height];
+                        Marshal.Copy(data.Scan0, bytes, 0, bytes.Length);
+                        EvaluateMask(bytes, data.Stride, 3);
+                    }
+                    finally
+                    {
+                        pbmp.UnlockBits(data);
+                    }
                 }
 
                 if (_logger.IsEnabled(LogLevel.Debug) && _rejectedRegions.Count > 0)
@@ -569,7 +573,8 @@ public sealed class OcrLeagueWindowReader : ILeagueWindowReader, IDisposable
 
         // Keep a clone for per-row filtering until the next cycle.
         _lastPreprocessedBitmap?.Dispose();
-        _lastPreprocessedBitmap = null; // Will be set after preprocessing below
+        _lastPreprocessedBitmap = null;
+        _lastBinaryMask = null;
 
         if (!string.Equals(_runContext.CaptureMethod, captureMethod, StringComparison.OrdinalIgnoreCase))
         {
@@ -581,9 +586,11 @@ public sealed class OcrLeagueWindowReader : ILeagueWindowReader, IDisposable
         // Panel was already confirmed open by the pre-capture check above.
         _metrics.InterfaceDetected = true;
 
+        // Extract pixel bytes ONCE — shared by fast frame-hashing, fused OCR preprocessing, and rune scanning!
+        var runePixels = new RunePixels(capturedBitmap);
         using (_perf.Measure(OcrPerfTiming.Slot.FrameHash))
         {
-            if (TrySkipOcrViaFrameDifferencing(capturedBitmap, options))
+            if (TrySkipOcrViaFrameDifferencing(runePixels.DenseHash(), options))
             {
                 attemptedRecognition = true;
                 fromCache = true;
@@ -609,6 +616,92 @@ public sealed class OcrLeagueWindowReader : ILeagueWindowReader, IDisposable
             : null;
 
         attemptedRecognition = true;
+
+        // Fast zero-Bitmap path for live Windows OCR when debug image dumping is off:
+        // eliminates ~30 intermediate GDI+ Bitmaps and LockBits copies per Remnant open.
+        if (debugContext is null && IsWindowsOcrEnabled(options))
+        {
+            byte[] binary;
+            using (_perf.Measure(OcrPerfTiming.Slot.Preprocess))
+                binary = OcrImagePreprocessor.PreprocessTextRegionBytes(
+                    runePixels.RawBytes, runePixels.Width, runePixels.Height, runePixels.Stride, options);
+            _lastBinaryMask = binary;
+            _lastBinaryWidth = runePixels.Width;
+            _lastBinaryHeight = runePixels.Height;
+
+            Rectangle? crop;
+            int[] rowYs, rowHeights;
+            using (_perf.Measure(OcrPerfTiming.Slot.PostProcess))
+            {
+                var textColX = (int)(runePixels.Width * options.PanelLeftFraction);
+                crop = OcrImagePreprocessor.FindContentBoundsBinary(binary, runePixels.Width, runePixels.Height, textColX);
+                (rowYs, rowHeights) = OcrPipeline.DetectRowPositionsBinary(binary, runePixels.Width, runePixels.Height, crop);
+            }
+
+            var client = _windowResolutionProvider.CurrentWindowCaptureContext;
+            var rowCenters = rowYs.Select((y, i) => y + rowHeights[i] / 2).ToArray();
+            var clientHeight = client?.ClientHeight ?? 1080;
+            var regionOffsetX = region.X - (client?.ClientX ?? 0);
+            var controllerActive = _windowResolutionProvider.ControllerActive;
+            var experimentalGold = _advisorOptions?.CurrentValue.ExperimentalGoldBorderDetection ?? true;
+            var runeTask = rowYs.Length > 0
+                ? Task.Run(() =>
+                {
+                    var located = _runeLocator.Locate(runePixels, rowCenters, clientHeight, regionOffsetX, controllerActive);
+                    return _runeBorders.Classify(runePixels, located, experimentalGold);
+                })
+                : Task.FromResult<IReadOnlyList<RowRuneScanResult>>([]);
+
+            _lastOcrRowHeights = rowHeights;
+            _lastOcrRowYPositions = rowYs;
+            _lastCropBounds = crop;
+            _runContext = _runContext with { RowYPositions = rowYs };
+
+            if (rowYs.Length == 0)
+            {
+                _lastRowRunes = runeTask.GetAwaiter().GetResult();
+                _lastOcrText = string.Empty;
+                _lastOcrOptions = options;
+                _lastRowTexts = [];
+            }
+            else
+            {
+                EnsureWindowsOcrEngine();
+                var rowTexts = new string[rowYs.Length];
+                using (_perf.Measure(OcrPerfTiming.Slot.Recognize))
+                {
+                    var rawTexts = _windowsOcrEngine!.RecognizeRowsFromBinary(
+                        binary, runePixels.Width, runePixels.Height, crop, rowYs, rowHeights);
+                    for (var i = 0; i < rowYs.Length; i++)
+                    {
+                        var rawText = rawTexts[i];
+                        var lines = OcrImagePreprocessor.SplitAndTrim(rawText);
+                        rowTexts[i] = lines.Length > 0
+                            ? (OcrTextPostProcessor.ExtractLikelyItemNames(lines[0], _detectedLanguage) is { Count: > 0 } cl ? cl[0] : lines[0])
+                            : string.Empty;
+                    }
+                }
+                _lastRowRunes = runeTask.GetAwaiter().GetResult();
+                _lastOcrText = string.Join(Environment.NewLine, rowTexts);
+                _lastOcrOptions = options;
+                _lastRowTexts = rowTexts;
+            }
+
+            _perf.RecordEnd(OcrPerfTiming.Slot.Total, t0);
+            var fastOcrMs = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+            _metrics.RecordCycle(fastOcrMs, fromCache: false, isFullOcr: true);
+            _metrics.CaptureMethod = _runContext.CaptureMethod;
+            _metrics.IsPoe2Foreground = true;
+            _metrics.InterfaceDetected = true;
+            var fastCycleSlots = _perf.GetCycleSlotMs();
+            for (var s = 0; s < fastCycleSlots.Length; s++)
+                _metrics.RecordSlotDuration(s, fastCycleSlots[s]);
+            TryLogPerfMetrics(options);
+            _retryRegions.Clear();
+            _rejectedRegions.Clear();
+            return _lastOcrText;
+        }
+
         Bitmap preprocessed = null!;
         Bitmap? masked = null;
         try
@@ -960,7 +1053,7 @@ public sealed class OcrLeagueWindowReader : ILeagueWindowReader, IDisposable
         return result.AsReadOnly();
     }
 
-    private bool TrySkipOcrViaFrameDifferencing(Bitmap bitmap, OcrOptions currentOptions)
+    private bool TrySkipOcrViaFrameDifferencing(long hash, OcrOptions currentOptions)
     {
         if (_options.CurrentValue.BypassOcrCache)
             return false;
@@ -973,7 +1066,6 @@ public sealed class OcrLeagueWindowReader : ILeagueWindowReader, IDisposable
         if (!ReferenceEquals(_lastOcrOptions, currentOptions))
             return false;
 
-        var hash = ComputeFastFrameHash(bitmap);
         if (hash == 0) return false;
         if (hash == _runContext.FrameHash && _lastOcrText.Length > 0)
             return true;
@@ -1053,7 +1145,12 @@ public sealed class OcrLeagueWindowReader : ILeagueWindowReader, IDisposable
                 region, controller);
         }
 
-        using var secondary = CaptureAnchor(controller);
+        // On mouse & keyboard, only probe the controller anchor periodically when idle
+        // so we halve CopyFromScreen overhead every 20ms cycle.
+        var shouldProbeController = _windowResolutionProvider.ControllerActive
+            || _layouts.ControllerActive
+            || ((++_controllerProbeCounter % 15) == 0);
+        using var secondary = shouldProbeController ? CaptureAnchor(controller) : null;
         if (!_layouts.Update(primary, secondary))
         {
             _lastInterfaceDetected = false;
