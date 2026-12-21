@@ -6,6 +6,35 @@ public sealed class RuneTileLocator(RuneGlyphMatcher? matcher = null)
     private long _lastFrameHash;
     private string? _lastGeometry;
     private IReadOnlyList<RowRuneScanResult>? _cachedRows;
+    private static bool HasTileEvidence(RunePixels pixels, Rectangle b, bool partialFrame = false)
+    {
+        // A dense, cheap contrast pass avoids expensive template matching on blank
+        // slots while retaining small cursor strokes and the thin tile frame.
+        var occluded = 0;
+        for (var y = b.Top; y < b.Bottom; y++)
+            for (var x = b.Left; x < b.Right; x++)
+            {
+                var c = pixels.ColorAt(x, y); var value = (c.R + c.G + c.B) / 3;
+                if (value < 65 || (Math.Abs(c.R - c.B) < 15 && value < 235)) occluded++;
+            }
+        if (occluded > b.Width * b.Height / 4) return true;
+        var sides = new int[4];
+        var radius = Math.Max(2, (int)Math.Ceiling(b.Width * .12));
+        for (var i = 0; i < 24; i++)
+        {
+            var t = .15 + .7 * i / 23;
+            for (var side = 0; side < 4; side++)
+                for (var offset = -radius; offset <= radius; offset++)
+                {
+                    var x = side < 2 ? b.X + (int)(t * b.Width) : side == 2 ? b.Left + offset : b.Right + offset;
+                    var y = side >= 2 ? b.Y + (int)(t * b.Height) : side == 0 ? b.Top + offset : b.Bottom + offset;
+                    var c = pixels.ColorAt(x, y);
+                    if ((c.R + c.G + c.B) / 3 < 125) { sides[side]++; break; }
+                }
+        }
+        var verticalThreshold = partialFrame ? 14 : 18;
+        return (sides[2] >= verticalThreshold || sides[3] >= verticalThreshold) && (sides[0] >= 15 || sides[1] >= 15);
+    }
     public static long ComputeDenseFrameHash(Bitmap bitmap) => new RunePixels(bitmap).DenseHash();
     public IReadOnlyList<RowRuneScanResult> Locate(Bitmap bitmap, IReadOnlyList<int> rowTextCenters,
         int clientHeight, int regionOffsetX, bool controllerLayout = false)
@@ -21,10 +50,21 @@ public sealed class RuneTileLocator(RuneGlyphMatcher? matcher = null)
             var tiles = new List<RuneTileScanResult>();
             var firstX = (int)Math.Round(57 * u - regionOffsetX);
             var firstY = (int)Math.Round(rowTextCenters[row] - (controllerLayout ? 53 : 16.5) * u);
-            var dx = 0; var dy = 0;
+            var dx = 0; var dy = 0; var rightmost = -1;
             for (var col = 0; col < 10; col++)
             {
                 var x = firstX + (int)Math.Round(col * 40.4 * u) + dx; var y = firstY + dy;
+                var nominal = new Rectangle(x, y, size, size);
+                if (nominal.X < 0 || nominal.Y < 0 || nominal.Right > pixels.Width || nominal.Bottom > pixels.Height) break;
+                // Uniform parchment cannot contain a glyph. Dark/neutral occlusions still
+                // count as occupied even when correlation cannot identify their contents.
+                var evidence = HasTileEvidence(pixels, nominal);
+                var partialFrame = !evidence && size < 33 && HasTileEvidence(pixels, nominal, true);
+                if (!evidence && !partialFrame)
+                {
+                    tiles.Add(new(nominal, null, 0, 0, RuneMatchKind.Unknown));
+                    continue;
+                }
                 var radius = Math.Max(1, (int)Math.Round((col == 0 ? 4 : 1) * u));
                 RuneGlyphMatch? best = null; Rectangle bestBounds = default;
                 var offsets = new[] { 0 }.Concat(Enumerable.Range(1, radius).SelectMany(i => new[] { -i, i })).ToArray();
@@ -40,10 +80,19 @@ public sealed class RuneTileLocator(RuneGlyphMatcher? matcher = null)
                     }
                     if (best is not null && best.Score >= .85f && best.Score - best.SecondBestScore >= .3f) break;
                 }
-                if (best is null || best.Kind == RuneMatchKind.Blank) break;
-                if (col == 0) { dx = bestBounds.X - firstX; dy = bestBounds.Y - firstY; }
-                tiles.Add(new(bestBounds, best.RuneName, best.Score, best.SecondBestScore, best.Kind));
+                if (best is null) break;
+                // At sub-1080p sizes antialiasing can erase a bracket. Require a
+                // confident glyph for partial frames so reward lettering is not a tile.
+                if (!evidence && best.Kind != RuneMatchKind.Recognized)
+                {
+                    tiles.Add(new(nominal, null, 0, 0, RuneMatchKind.Unknown));
+                    continue;
+                }
+                rightmost = col;
+                if (col == 0 && best.Kind != RuneMatchKind.Blank) { dx = bestBounds.X - firstX; dy = bestBounds.Y - firstY; }
+                tiles.Add(new(bestBounds, best.RuneName, best.Score, best.SecondBestScore, best.Kind == RuneMatchKind.Blank ? RuneMatchKind.Unknown : best.Kind));
             }
+            if (tiles.Count > rightmost + 1) tiles.RemoveRange(rightmost + 1, tiles.Count - rightmost - 1);
             rows.Add(new(row, tiles.AsReadOnly()));
         }
         _cachedRows = rows.AsReadOnly();

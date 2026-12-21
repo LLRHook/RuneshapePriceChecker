@@ -27,5 +27,29 @@ public class ForkHygieneTests
         }
         finally { Directory.Delete(directory, true); }
     }
+    [Fact]
+    public void RpcIdentifiersAreForkScopedAndWiredFromForkInfo()
+    {
+        var source = File.ReadAllText(Path.Combine(Root,"src","Dashboard","RpcServiceRunner.cs"));
+        foreach (var name in new[] { "StartupRegistryValueName", "ExitEventName", "ServiceActiveEventName", "CloseByPoe2EventName", "ManualCloseEventName" })
+        {
+            Assert.Contains("ForkInfo." + name, source);
+            var value = (string)typeof(ForkInfo).GetField(name)!.GetRawConstantValue()!;
+            Assert.Contains("RuneshapePriceChecker_RemnantAdvisor",value);
+            if (name != "StartupRegistryValueName") Assert.StartsWith(@"Global\",value);
+        }
+        Assert.DoesNotContain("\"RuneshapePriceChecker\";",source);
+        foreach(var file in new[] { "src/Dashboard/RpcServiceRunner.cs", "src/Program.cs", "src/Startup/UpdateChecker.cs" })
+            Assert.Contains("ForkInfo.IsOwnProcess(",File.ReadAllText(Path.Combine(Root,file)));
+    }
+    [Theory]
+    [InlineData(@"C:\fork\RuneshapePriceChecker.exe",true)]
+    [InlineData(@"c:\FORK\RuneshapePriceChecker.exe",true)]
+    [InlineData(@"C:\Users\Victor\AppData\Local\RuneshapePriceChecker\RuneshapePriceChecker.exe",false)]
+    [InlineData(@"C:\fork-other\RuneshapePriceChecker.exe",false)]
+    [InlineData(null,false)]
+    public void ProcessMatchRequiresExactExecutablePath(string? candidate,bool expected)
+        => Assert.Equal(expected,ForkInfo.MatchesExecutablePath(candidate,@"C:\fork\RuneshapePriceChecker.exe"));
+
     private sealed class RejectFactory : IHttpClientFactory { public int Requests; public HttpClient CreateClient(string name) { Requests++; throw new InvalidOperationException("Network forbidden"); } }
 }

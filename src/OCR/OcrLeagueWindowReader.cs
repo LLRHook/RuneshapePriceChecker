@@ -388,6 +388,8 @@ public sealed class OcrLeagueWindowReader : ILeagueWindowReader, IDisposable
                 _lastCropBounds = null; // hide green content-bounds box
             }
 
+            (lines, matchedYPositions) = PreserveRuneRows(lines, matchedYPositions);
+
             if (_appOptions.CurrentValue.LogLevel <= LogLevel.Debug)
             {
                 var items = lines.Length == 0
@@ -398,7 +400,7 @@ public sealed class OcrLeagueWindowReader : ILeagueWindowReader, IDisposable
 
             _dashboard.SetStatus("Scanning league panel", "green");
 
-            _lastSnapshot = new LeagueWindowSnapshot(lines, capturedAt, matchedYPositions, InterfaceDetected: true, CaptureMethod: ResolveStatusLine(), CropBounds: _lastCropBounds, RetryRegions: _retryRegions.Count > 0 ? [.. _retryRegions] : null, RejectedRegions: _rejectedRegions.Count > 0 ? [.. _rejectedRegions] : null, RowRunes: MapRuneRows(matchedYPositions));
+            _lastSnapshot = new LeagueWindowSnapshot(lines, capturedAt, matchedYPositions, InterfaceDetected: true, CaptureMethod: ResolveStatusLine(), CropBounds: _lastCropBounds, RetryRegions: _retryRegions.Count > 0 ? [.. _retryRegions] : null, RejectedRegions: _rejectedRegions.Count > 0 ? [.. _rejectedRegions] : null, RowRunes: MapRuneRows(matchedYPositions), RowBounds: MapRowBounds(matchedYPositions));
             _metrics.ItemsDetected = lines.Length;
             _metrics.InterfaceDetected = true;
             return _lastSnapshot;
@@ -899,6 +901,26 @@ public sealed class OcrLeagueWindowReader : ILeagueWindowReader, IDisposable
             return _detectedLanguage;
         return string.IsNullOrWhiteSpace(options.Language) ? "eng" : options.Language;
     }
+
+    internal (string[] Names, int[] Positions) PreserveRuneRows(string[] names, int[] positions)
+    {
+        var rows = positions.Select((y, i) => (Y: y, Name: names[i])).ToList();
+        foreach (var scan in _lastRowRunes ?? [])
+        {
+            if (scan.Tiles.Count == 0 || scan.RowIndex < 0 || scan.RowIndex >= _lastOcrRowYPositions.Length) continue;
+            var y = _lastOcrRowYPositions[scan.RowIndex];
+            if (!rows.Any(row => row.Y == y)) rows.Add((y, string.Empty));
+        }
+        rows.Sort((a, b) => a.Y.CompareTo(b.Y));
+        return (rows.Select(r => r.Name).ToArray(), rows.Select(r => r.Y).ToArray());
+    }
+
+    internal IReadOnlyList<Rectangle> MapRowBounds(IReadOnlyList<int> positions) => positions.Select(y =>
+    {
+        var original = Array.IndexOf(_lastOcrRowYPositions, y);
+        var height = original >= 0 && original < _lastOcrRowHeights.Length ? _lastOcrRowHeights[original] : 24;
+        return new Rectangle(0, y, 0, height);
+    }).ToArray();
 
     private IReadOnlyList<RowRuneScanResult>? MapRuneRows(IReadOnlyList<int> positions)
     {

@@ -131,6 +131,7 @@ if (!createdNew && !suppressWarning)
             try
             {
                 using var proc = Process.GetProcessById(pid);
+                if (!ForkInfo.IsOwnProcess(proc)) continue;
                 proc.Kill(); _ = proc.WaitForExit(3000);
             }
             catch { }

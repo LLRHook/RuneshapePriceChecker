@@ -379,6 +379,7 @@ internal sealed class UpdateChecker(
                     try
                     {
                         using var p = Process.GetProcessById(pid);
+                        if (!ForkInfo.IsOwnProcess(p)) continue;
                         logger.LogInformation("Kill loop: killing PID {Pid}", pid);
                         p.Kill();
                         anyKilled = true;

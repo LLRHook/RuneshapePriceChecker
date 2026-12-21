@@ -87,7 +87,9 @@ public sealed class PricingOverlayRenderer(
             logger.LogDebug("PriceOverlay: content changed (new hash={Hash}, {Count} items)", hash[..Math.Min(24, hash.Length)], itemCount);
 
             List<Rectangle> rows;
-            if (snapshot.RowYPositions is { Count: > 0 } positions && positions.Count == itemCount)
+            if (snapshot.RowBounds is { } bounds && bounds.Count == itemCount)
+                rows = bounds.Select(b => new Rectangle(0, b.Y, captureRegion.Width, b.Height)).ToList();
+            else if (snapshot.RowYPositions is { Count: > 0 } positions && positions.Count == itemCount)
             {
                 rows = new List<Rectangle>(itemCount);
                 const int rowH = 24;
@@ -177,7 +179,7 @@ public sealed class PricingOverlayRenderer(
             if (pricesByItemName.TryGetValue(snapshot.ItemNames[i], out var quote) && quote is not null)
                 _ = hash.Append(quote.Label).Append('|').Append(quote.VolumeLevel).Append('|').Append(quote.IsRange).Append('|').Append(quote.RepresentativeChaosValue);
         }
-        return hash.Append(JsonSerializer.Serialize(advice)).Append(JsonSerializer.Serialize(advisor)).Append(JsonSerializer.Serialize(snapshot.RowRunes)).ToString();
+        return hash.Append(JsonSerializer.Serialize(snapshot.RowBounds)).Append(JsonSerializer.Serialize(advice)).Append(JsonSerializer.Serialize(advisor)).Append(JsonSerializer.Serialize(snapshot.RowRunes)).ToString();
     }
 
     internal static List<OverlayRowEntry> BuildEntries(

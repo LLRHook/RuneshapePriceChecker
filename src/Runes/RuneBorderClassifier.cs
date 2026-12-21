@@ -13,7 +13,16 @@ public sealed class RuneBorderClassifier
         for (var r = 0; r < rows.Count; r++)
         {
             var cs = colors[r];
-            var baseline = cs.Where(c => c.R - c.B >= 26).Select(c => (int)Math.Max(c.R, Math.Max(c.G, c.B))).DefaultIfEmpty(255).Min();
+            var plain = cs.Where(c => c.R - c.B >= 26).ToArray();
+            var baseline = plain.Select(c => (int)Math.Max(c.R, Math.Max(c.G, c.B))).DefaultIfEmpty(255).Min();
+            if (plain.Length == 1)
+            {
+                var onlyColumn = Array.FindIndex(cs, c => c.R - c.B >= 26);
+                var siblings = colors.Where((_, row) => row != r)
+                    .SelectMany(row => row.Where((c, col) => col != onlyColumn && c.R - c.B >= 26))
+                    .Select(c => (int)Math.Max(c.R, Math.Max(c.G, c.B))).Order().ToArray();
+                baseline = siblings.Length > 0 ? siblings[siblings.Length / 2] : 140;
+            }
             for (var c = 0; c < cs.Length; c++)
                 if (cs[c].R - cs[c].B >= 45 && cs[c].R >= 165 && cs[c].G >= 135 && cs[c].R >= baseline + 22) candidates.Add((r, c));
         }

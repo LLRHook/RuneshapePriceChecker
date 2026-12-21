@@ -64,7 +64,7 @@ public sealed class InMemoryPricingCache(
 
     private PriceQuote? TryGetPriceQuoteCore(string itemName, int quantity)
     {
-        if (!IsReady) return null;
+        if (string.IsNullOrWhiteSpace(itemName) || !IsReady) return null;
         var clampedQuantity = Math.Max(1, quantity);
         var translatedName = translator?.ToEnglish(itemName) ?? itemName;
         var keys = BuildLookupCandidates(translatedName);

@@ -9,4 +9,5 @@ public sealed record LeagueWindowSnapshot(
     Rectangle? CropBounds = null,
     IReadOnlyList<Rectangle>? RetryRegions = null,
     IReadOnlyList<Rectangle>? RejectedRegions = null,
-    IReadOnlyList<RuneshapePriceChecker.Runes.RowRuneScanResult>? RowRunes = null);
+    IReadOnlyList<RuneshapePriceChecker.Runes.RowRuneScanResult>? RowRunes = null,
+    IReadOnlyList<Rectangle>? RowBounds = null);

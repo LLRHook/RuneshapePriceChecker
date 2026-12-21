@@ -70,7 +70,7 @@ public class RemnantAdvisorRulesTests
         var recipe = RuneCatalog.Default.Recipes.First();
         var names = new[] { recipe.RewardName }; var snapshot = new LeagueWindowSnapshot(names, DateTimeOffset.UtcNow, RowRunes: [Row(0, [null])]);
         var result = new RemnantAdvisor().Evaluate(snapshot, new()); Assert.True(result.Rows[0].FromRecipe); Assert.Equal(recipe.Runes, result.Rows[0].Runes);
-        result = new RemnantAdvisor().Evaluate(snapshot with { RowRunes = [Row(0, ["Fire"])] }, new()); Assert.False(result.Rows[0].FromRecipe); Assert.Equal(new[] { "Fire" }, result.Rows[0].Runes);
+        result = new RemnantAdvisor().Evaluate(snapshot with { RowRunes = [Row(0, Enumerable.Repeat<string?>("Fire", recipe.Runes.Count).ToArray())] }, new()); Assert.False(result.Rows[0].FromRecipe); Assert.Equal(Enumerable.Repeat("Fire", recipe.Runes.Count), result.Rows[0].Runes);
         result = new RemnantAdvisor().Evaluate(snapshot with { RowRunes = [Row(0, ["Toxic", null])] }, new()); Assert.Equal(RowVerdict.AvoidRed, result.Rows[0].Verdict);
     }
     [Fact]

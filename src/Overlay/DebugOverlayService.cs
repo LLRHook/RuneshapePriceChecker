@@ -375,7 +375,9 @@ public sealed class DebugOverlayService(
         if (!enabled) return [];
         return rows.SelectMany(row => row.Tiles).Select(tile =>
         {
-            var bounds = tile.Bounds; bounds.Inflate(2, 2);
+            var bounds = tile.Bounds;
+            var pad = Math.Max(3, (int)Math.Ceiling(0.03 * Math.Max(bounds.Width, bounds.Height)) + 3);
+            bounds.Inflate(pad, pad);
             var color = tile.MatchKind != RuneMatchKind.Recognized ? Color.Red : tile.BorderKind switch
             {
                 RuneBorderKind.BlueInscribed => Color.Cyan,

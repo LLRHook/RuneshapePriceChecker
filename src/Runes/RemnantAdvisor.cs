@@ -33,6 +33,7 @@ public sealed class RemnantAdvisor(RuneCatalog? catalog = null, ILogger<RemnantA
                     ?? _catalog.FindRecipe(item.Name, item.Quantity);
                 if (recipe != null && recipe.Runes.All(n => _catalog.Find(n) != null))
                 {
+                    if (recipe.Runes.Count > names.Length) complete = false;
                     if (complete && !names.SequenceEqual(recipe.Runes)) logger?.LogWarning("Rune recipe disagrees with confident glyphs at row {Row}; keeping glyphs", scan.RowIndex);
                     else if (!complete)
                     {

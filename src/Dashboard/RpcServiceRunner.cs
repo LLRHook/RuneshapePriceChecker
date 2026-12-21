@@ -1,3 +1,4 @@
+using RuneshapePriceChecker.Startup;
 using System.Diagnostics;
 using System.Management;
 using System.Runtime.InteropServices;
@@ -11,10 +12,10 @@ namespace RuneshapePriceChecker.App.Dashboard;
 internal static class RpcServiceRunner
 {
     private const string RegistryRunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    private const string RegistryValueName = "RuneshapePriceChecker";
-    private const string ExitEventName = "Global\\RuneshapePriceChecker_ExitService";
-    private const string ServiceActiveEventName = "Global\\RuneshapePriceChecker_ServiceActive";
-    internal const string CloseByPoe2EventName = "Global\\RuneshapePriceChecker_CloseByPoe2"; internal const string ManualCloseEventName = "Global\\RuneshapePriceChecker_ManualClose";
+    private const string RegistryValueName = ForkInfo.StartupRegistryValueName;
+    private const string ExitEventName = ForkInfo.ExitEventName;
+    private const string ServiceActiveEventName = ForkInfo.ServiceActiveEventName;
+    internal const string CloseByPoe2EventName = ForkInfo.CloseByPoe2EventName; internal const string ManualCloseEventName = ForkInfo.ManualCloseEventName;
 
     private static ILogger? _rpcLogger;
     public static void SetLogger(ILogger logger) => _rpcLogger = logger;
@@ -230,6 +231,7 @@ internal static class RpcServiceRunner
             try
             {
                 using var p = Process.GetProcessById(pid);
+                if (!ForkInfo.IsOwnProcess(p)) continue;
                 p.Kill();
                 if (!p.WaitForExit(3000))
                     _rpcLogger?.LogWarning("RPC service: PID {Pid} did not exit within 3s of Kill", p.Id);
@@ -298,7 +300,14 @@ internal static class RpcServiceRunner
             do
             {
                 if (string.Equals(entry.szExeFile, processName + ".exe", StringComparison.OrdinalIgnoreCase))
-                    results.Add((int)entry.th32ProcessID);
+                    {
+                    try
+                    {
+                        using var process = Process.GetProcessById((int)entry.th32ProcessID);
+                        if (ForkInfo.IsOwnProcess(process)) results.Add(process.Id);
+                    }
+                    catch { }
+                }
             }
             while (Process32Next(snapshot, ref entry));
         }
