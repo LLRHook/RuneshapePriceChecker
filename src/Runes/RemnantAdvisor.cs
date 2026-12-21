@@ -24,7 +24,10 @@ public sealed class RemnantAdvisor(RuneCatalog? catalog = null, ILogger<RemnantA
         if (!options.Enabled) return new([], null, null);
         var tiers = _catalog.ResolveTiers(options); var priority = _catalog.ResolvePriority(options);
         int Rank(string name) { for (var i = 0; i < priority.Count; i++) if (priority[i].Equals(name, StringComparison.OrdinalIgnoreCase)) return i + 1; return int.MaxValue; }
-        var advice = new List<RowRuneAdvice>(); var inscribedAvoid = new HashSet<string>();
+        var hardAvoidSet = (options.HardAvoidRunes ?? "Bloodletting")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var advice = new List<RowRuneAdvice>(); var inscribedAvoid = new HashSet<string>(); var softAvoidByRow = new Dictionary<int, string[]>();
         foreach (var scan in snapshot.RowRunes ?? [])
         {
             var tiles = scan.Tiles; var names = tiles.Select(t => t.RuneName).ToArray();
@@ -55,20 +58,40 @@ public sealed class RemnantAdvisor(RuneCatalog? catalog = null, ILogger<RemnantA
             var careful = known.Where(n => Tier(n) == RuneTier.Careful).Distinct().ToArray();
             var carried = scan.GoldConfidence == GoldDetectionConfidence.Confirmed && options.ExperimentalGoldBorderDetection
                 ? tiles.Select((t, i) => (t, i)).Where(p => p.t.BorderKind == RuneBorderKind.GoldCarry && p.i < names.Length && names[p.i] != null).Select(p => names[p.i]!).ToArray() : [];
+            var carriedAvoid = carried.Where(n => Tier(n) == RuneTier.Avoid).Distinct().ToArray();
+            var hardAvoid = avoid.Where(n => hardAvoidSet.Contains(n)).ToArray();
+            var oneTimeSoftAvoid = options.AllowOneTimeSoftAvoid && avoid.Length > 0 && hardAvoid.Length == 0 && carriedAvoid.Length == 0;
             foreach (var (tile, i) in tiles.Select((t, i) => (t, i)))
-                if (tile.BorderKind == RuneBorderKind.BlueInscribed && i < names.Length && names[i] is { } name && Tier(name) == RuneTier.Avoid) inscribedAvoid.Add(name);
+                if (tile.BorderKind == RuneBorderKind.BlueInscribed && i < names.Length && names[i] is { } name && Tier(name) == RuneTier.Avoid
+                    && (!options.AllowOneTimeSoftAvoid || hardAvoidSet.Contains(name)))
+                    inscribedAvoid.Add(name);
             var carriedS = carried.Where(n => Tier(n) == RuneTier.CarryS).OrderBy(Rank).ToArray();
             RowVerdict verdict; string text;
             var powerLabel = carried.Length > 0 ? "Power: " + string.Join(", ", carried) : null;
-            if (avoid.Length > 0)
+            if (oneTimeSoftAvoid) softAvoidByRow[scan.RowIndex] = avoid;
+            var softNote = oneTimeSoftAvoid ? " (! 1x " + string.Join(", ", avoid) + ")" : "";
+            if (avoid.Length > 0 && !oneTimeSoftAvoid)
             {
                 verdict = RowVerdict.AvoidRed;
                 text = "DO NOT RUN: " + string.Join(", ", avoid);
-                if (carried.Any(n => Tier(n) == RuneTier.Avoid)) text += " (CARRIES " + string.Join(", ", carried.Where(n => Tier(n) == RuneTier.Avoid)) + ")";
+                if (carriedAvoid.Length > 0) text += " (CARRIES " + string.Join(", ", carriedAvoid) + ")";
                 else if (powerLabel is not null) text += " | " + powerLabel;
             }
             else if (!complete) { verdict = RowVerdict.CheckRunes; text = "CHECK RUNES" + (s.Length > 0 ? " (S: " + string.Join(", ", s) + ")" : ""); }
-            else if (carriedS.Length > 0) { verdict = RowVerdict.CarryS; text = $"CARRY {carriedS[0]} #{Rank(carriedS[0])}"; }
+            else if (carriedS.Length > 0) { verdict = RowVerdict.CarryS; text = $"CARRY {carriedS[0]} #{Rank(carriedS[0])}{softNote}"; }
+            else if (oneTimeSoftAvoid)
+            {
+                if (carried.Length == 0 && s.Length > 0)
+                {
+                    verdict = RowVerdict.HasCarryS;
+                    text = "S: " + string.Join(", ", s) + (scan.GoldConfidence == GoldDetectionConfidence.Uncertain || !options.ExperimentalGoldBorderDetection ? " (carry ?)" : "") + softNote;
+                }
+                else
+                {
+                    verdict = RowVerdict.CarefulAmber;
+                    text = "1x " + string.Join(", ", avoid) + (powerLabel is not null ? " | " + powerLabel : "");
+                }
+            }
             else if (carried.Any(n => Tier(n) == RuneTier.Careful)) { verdict = RowVerdict.CarefulAmber; text = "CARRIES " + string.Join(", ", carried.Where(n => Tier(n) == RuneTier.Careful)); }
             else if (powerLabel is not null)
             {
@@ -89,18 +112,22 @@ public sealed class RemnantAdvisor(RuneCatalog? catalog = null, ILogger<RemnantA
         var divRate = divineChaosValue is > 0m ? divineChaosValue.Value : 0m;
         decimal ChaosOf(RowRuneAdvice a) => chaosPrices?.GetValueOrDefault(a.RowIndex) ?? 0m;
         bool IsOneDivOrMore(RowRuneAdvice a) => divRate > 0m && ChaosOf(a) >= divRate;
+        int SoftPenalty(RowRuneAdvice a) => softAvoidByRow.ContainsKey(a.RowIndex) ? 1 : 0;
         string RewardLabel(RowRuneAdvice a) => a.RowIndex >= 0 && a.RowIndex < snapshot.ItemNames.Count && !string.IsNullOrWhiteSpace(snapshot.ItemNames[a.RowIndex]) ? snapshot.ItemNames[a.RowIndex] : $"Row {a.RowIndex + 1}";
 
         var runnable = advice.Where(a => a.FullyRead && a.Verdict != RowVerdict.AvoidRed && a.Verdict != RowVerdict.CheckRunes).ToArray();
         // Decision hierarchy: >= 1 Div runnable drop beats rune carry; otherwise S-tier carry wins; otherwise garbage (reroll once, then ignore).
+        // Clean rows win ties over one-time soft-avoid rows.
         var bestDiv = runnable.Where(IsOneDivOrMore)
             .OrderByDescending(ChaosOf)
+            .ThenBy(SoftPenalty)
             .ThenBy(a => a.Verdict == RowVerdict.CarryS ? 0 : a.Verdict == RowVerdict.HasCarryS ? 1 : 2)
             .ThenBy(a => a.CarryRank ?? int.MaxValue)
             .ThenBy(a => a.RowIndex).FirstOrDefault();
         var bestCarry = runnable.Where(a => a.Verdict is RowVerdict.CarryS or RowVerdict.HasCarryS)
             .OrderBy(a => a.Verdict == RowVerdict.CarryS ? 0 : 1)
             .ThenBy(a => a.CarryRank ?? int.MaxValue)
+            .ThenBy(SoftPenalty)
             .ThenByDescending(ChaosOf)
             .ThenBy(a => a.RowIndex).FirstOrDefault();
 
@@ -114,7 +141,11 @@ public sealed class RemnantAdvisor(RuneCatalog? catalog = null, ILogger<RemnantA
             best = bestDiv;
             var divs = Math.Floor(ChaosOf(bestDiv) / divRate * 10m) / 10m;
             var divText = divs.ToString("0.#", CultureInfo.InvariantCulture) + "d";
-            var extra = bestDiv.Verdict == RowVerdict.CarryS ? $" + {bestDiv.Text}" : bestDiv.Verdict == RowVerdict.CarefulAmber ? " (! Careful)" : "";
+            var extra = bestDiv.Verdict == RowVerdict.CarryS
+                ? $" + {bestDiv.Text}"
+                : softAvoidByRow.TryGetValue(bestDiv.RowIndex, out var sa)
+                    ? " (! 1x " + string.Join(", ", sa) + ")"
+                    : bestDiv.Verdict == RowVerdict.CarefulAmber ? " (! Careful)" : "";
             actionBanner = $"{runPrefix}PICK {RewardLabel(bestDiv)} ({divText}){extra}";
         }
         else if (bestCarry is not null)

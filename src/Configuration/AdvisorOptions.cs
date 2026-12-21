@@ -9,6 +9,8 @@ public sealed class AdvisorOptions
     public bool ShowBestPick { get; set; } = true;
     public bool ShowRemnantBanner { get; set; } = true;
     public bool ExperimentalGoldBorderDetection { get; set; } = true;
+    public bool AllowOneTimeSoftAvoid { get; set; }
+    public string? HardAvoidRunes { get; set; } = "Bloodletting";
     public Dictionary<string, string>? RuneTiers { get; set; }
     public string? CarryPriority { get; set; } = "Opulent,Power,Death,Bond,Oath,Soul,Time";
 }

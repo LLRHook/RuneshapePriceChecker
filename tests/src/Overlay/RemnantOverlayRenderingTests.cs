@@ -117,7 +117,7 @@ public class RemnantOverlayRenderingTests
         var first = Hash(options);
         foreach (var property in typeof(AdvisorOptions).GetProperties().Where(p => p.PropertyType == typeof(bool)))
         {
-            var changed = new AdvisorOptions(); property.SetValue(changed, false); Assert.NotEqual(first, Hash(changed));
+            var changed = new AdvisorOptions(); property.SetValue(changed, !(bool)property.GetValue(changed)!); Assert.NotEqual(first, Hash(changed));
         }
         Assert.NotEqual(first, Hash(new() { CarryPriority = "Power,Opulent" }));
         Assert.NotEqual(first, Hash(new() { RuneTiers = new() { ["Fire"] = "Avoid" } }));

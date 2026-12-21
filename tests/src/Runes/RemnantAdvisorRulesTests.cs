@@ -180,4 +180,49 @@ public class RemnantAdvisorRulesTests
         ]);
         Assert.Equal(RemnantAction.IgnoreRemnant, advisor.Evaluate(inscribedAvoid, options, prices, 150m).Action);
     }
+    [Fact]
+    public void AllowOneTimeSoftAvoidToleratesOneTimeVolcanicForSCarryOrDivineButNeverBloodlettingOrCarriedAvoid()
+    {
+        var advisor = new RemnantAdvisor();
+        var options = new AdvisorOptions { AllowOneTimeSoftAvoid = true, HardAvoidRunes = "Bloodletting" };
+        // Row 0: Opulent carried + one-time Volcanic (not carried) -> RUN IT!
+        // Row 1: Opulent carried + Bloodletting -> NEVER RUN!
+        // Row 2: Volcanic carried + Opulent carried -> NEVER RUN (would carry Volcanic forward)!
+        var snapshot = new LeagueWindowSnapshot(["1x Cheap A", "1x Cheap B", "1x Cheap C"], DateTimeOffset.UtcNow, RowRunes:
+        [
+            new(0, [Tile("Opulent", gold: true), Tile("Volcanic")], GoldDetectionConfidence.Confirmed),
+            new(1, [Tile("Opulent", gold: true), Tile("Bloodletting")], GoldDetectionConfidence.Confirmed),
+            new(2, [Tile("Opulent", gold: true), Tile("Volcanic", gold: true)], GoldDetectionConfidence.Confirmed)
+        ]);
+        var res = advisor.Evaluate(snapshot, options, new Dictionary<int, decimal> { [0] = 5m, [1] = 500m, [2] = 500m }, divineChaosValue: 150m);
+        Assert.Equal(RemnantAction.RunBest, res.Action);
+        Assert.Equal(0, res.BestPickRowIndex);
+        Assert.Equal(RowVerdict.CarryS, res.Rows[0].Verdict);
+        Assert.Contains("! 1x Volcanic", res.ActionBanner);
+        Assert.Equal(RowVerdict.AvoidRed, res.Rows[1].Verdict);
+        Assert.Equal(RowVerdict.AvoidRed, res.Rows[2].Verdict);
+
+        // One-time Volcanic + 1 Div drop -> RUN IT! Bloodletting + 5 Div drop -> NEVER!
+        var divSnap = new LeagueWindowSnapshot(["3x Greater Chaos Orb", "1x Mirror Shard"], DateTimeOffset.UtcNow, RowRunes:
+        [
+            new(0, [Tile("Ward", gold: true), Tile("Volcanic")], GoldDetectionConfidence.Confirmed),
+            new(1, [Tile("Ward", gold: true), Tile("Bloodletting")], GoldDetectionConfidence.Confirmed)
+        ]);
+        var divRes = advisor.Evaluate(divSnap, options, new Dictionary<int, decimal> { [0] = 150m, [1] = 900m }, divineChaosValue: 150m);
+        Assert.Equal(RemnantAction.RunBest, divRes.Action);
+        Assert.Equal(0, divRes.BestPickRowIndex);
+        Assert.Contains("! 1x Volcanic", divRes.ActionBanner);
+
+        // Inscribed Bloodletting -> instant IGNORE; inscribed Volcanic + garbage -> REROLL (not instant ignore)
+        var blueBlood = new LeagueWindowSnapshot(["1x Anything"], DateTimeOffset.UtcNow, RowRunes:
+        [
+            new(0, [Tile("Opulent", gold: true), Tile("Bloodletting", blue: true)], GoldDetectionConfidence.Confirmed)
+        ]);
+        Assert.Equal(RemnantAction.IgnoreRemnant, advisor.Evaluate(blueBlood, options, new Dictionary<int, decimal> { [0] = 500m }, 150m).Action);
+        var blueVolcGarbage = new LeagueWindowSnapshot(["1x Cheap"], DateTimeOffset.UtcNow, RowRunes:
+        [
+            new(0, [Tile("Fire", gold: true), Tile("Volcanic", blue: true)], GoldDetectionConfidence.Confirmed)
+        ]);
+        Assert.Equal(RemnantAction.RerollLiquidVerisium, advisor.Evaluate(blueVolcGarbage, options, new Dictionary<int, decimal> { [0] = 5m }, 150m).Action);
+    }
 }
