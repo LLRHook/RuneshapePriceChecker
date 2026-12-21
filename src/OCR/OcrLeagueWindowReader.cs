@@ -681,10 +681,20 @@ public sealed class OcrLeagueWindowReader : ILeagueWindowReader, IDisposable
                 (rowYs, rowHeights) = OcrPipeline.DetectRowPositions(pixelBytes, preprocessed.Width, preprocessed.Height, stride, crop);
             _logger.LogTrace("GDI: DetectRowPositions done");
             var client = _windowResolutionProvider.CurrentWindowCaptureContext;
-            _lastRowRunes = _runeBorders.Classify(capturedBitmap,
-                _runeLocator.Locate(capturedBitmap, rowYs.Select((y, i) => y + rowHeights[i] / 2).ToArray(), client?.ClientHeight ?? 1080,
-                    region.X - (client?.ClientX ?? 0), _windowResolutionProvider.ControllerActive),
-                _advisorOptions?.CurrentValue.ExperimentalGoldBorderDetection ?? true);
+            var rowCenters = rowYs.Select((y, i) => y + rowHeights[i] / 2).ToArray();
+            var clientHeight = client?.ClientHeight ?? 1080;
+            var regionOffsetX = region.X - (client?.ClientX ?? 0);
+            var controllerActive = _windowResolutionProvider.ControllerActive;
+            var experimentalGold = _advisorOptions?.CurrentValue.ExperimentalGoldBorderDetection ?? true;
+            // Overlap rune glyph + border scanning on capturedBitmap with row OCR on preprocessed.
+            var runeTask = rowYs.Length > 0
+                ? Task.Run(() =>
+                {
+                    var runePixels = new RunePixels(capturedBitmap);
+                    var located = _runeLocator.Locate(runePixels, rowCenters, clientHeight, regionOffsetX, controllerActive);
+                    return _runeBorders.Classify(runePixels, located, experimentalGold);
+                })
+                : Task.FromResult<IReadOnlyList<RowRuneScanResult>>([]);
             _lastOcrRowHeights = rowHeights;
             _lastOcrRowYPositions = rowYs;
             _lastCropBounds = crop;
@@ -692,6 +702,7 @@ public sealed class OcrLeagueWindowReader : ILeagueWindowReader, IDisposable
 
             if (rowYs.Length == 0)
             {
+                _lastRowRunes = runeTask.GetAwaiter().GetResult();
                 _lastOcrText = string.Empty;
                 _lastOcrOptions = options;
                 _lastRowTexts = [];
@@ -705,12 +716,15 @@ public sealed class OcrLeagueWindowReader : ILeagueWindowReader, IDisposable
                     EnsureWindowsOcrEngine();
                     using (_perf.Measure(OcrPerfTiming.Slot.Recognize))
                     {
-                        for (var i = 0; i < rowYs.Length; i++)
+                        var rowBitmaps = new Bitmap[rowYs.Length];
+                        try
                         {
-                            var rowBitmap = OcrPipeline.PrepareRowBitmap(preprocessed, crop, rowYs[i], rowHeights[i]);
-                            try
+                            for (var i = 0; i < rowYs.Length; i++)
+                                rowBitmaps[i] = OcrPipeline.PrepareRowBitmap(preprocessed, crop, rowYs[i], rowHeights[i]);
+                            var rawTexts = _windowsOcrEngine!.RecognizeBatch(rowBitmaps);
+                            for (var i = 0; i < rowYs.Length; i++)
                             {
-                                var rawText = _windowsOcrEngine!.Recognize(rowBitmap, out _, 3, null);
+                                var rawText = rawTexts[i];
                                 var lines = OcrImagePreprocessor.SplitAndTrim(rawText);
                                 var cleaned = lines.Length > 0
                                     ? (OcrTextPostProcessor.ExtractLikelyItemNames(lines[0], _detectedLanguage) is { Count: > 0 } cl ? cl[0] : lines[0])
@@ -718,12 +732,15 @@ public sealed class OcrLeagueWindowReader : ILeagueWindowReader, IDisposable
                                 _logger.LogTrace("OCR: row {Row} raw='{Raw}' cleaned='{Clean}' lang={Lang}", i, rawText, cleaned, _detectedLanguage);
                                 rowTexts[i] = cleaned;
                             }
-                            finally
-                            {
-                                rowBitmap.Dispose();
-                            }
+                        }
+                        finally
+                        {
+                            for (var i = 0; i < rowBitmaps.Length; i++) rowBitmaps[i]?.Dispose();
+                        }
 
-                            if (debugDir is not null)
+                        if (debugDir is not null)
+                        {
+                            for (var i = 0; i < rowYs.Length; i++)
                                 OcrPipeline.SaveRowDebugImage(preprocessed, crop, rowYs[i], rowHeights[i], i, debugDir);
                         }
                     }
@@ -766,6 +783,8 @@ public sealed class OcrLeagueWindowReader : ILeagueWindowReader, IDisposable
                         }
                     }
                 }
+
+                _lastRowRunes = runeTask.GetAwaiter().GetResult();
 
                 if (debugDir is not null)
                     OcrPipeline.SaveRowOverlayDebugImage(preprocessed, crop, rowYs, rowHeights, debugDir);

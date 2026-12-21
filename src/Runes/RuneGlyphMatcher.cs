@@ -1,44 +1,77 @@
+using System.Numerics;
+
 namespace RuneshapePriceChecker.Runes;
 
 /// <summary>Normalized glyph correlation, independent of OCR and native imaging libraries.</summary>
 public sealed class RuneGlyphMatcher(RuneCatalog? catalog = null)
 {
-    private readonly RuneCatalog _catalog = catalog ?? RuneCatalog.Default;
+    private sealed class Scratch
+    {
+        public readonly float[] Pixels = new float[RuneRecognitionConstants.MaskSize * RuneRecognitionConstants.MaskSize];
+        public readonly float[] Background = new float[RuneRecognitionConstants.MaskSize * RuneRecognitionConstants.MaskSize];
+        public readonly float[] Dark = new float[RuneRecognitionConstants.MaskSize * RuneRecognitionConstants.MaskSize];
+        public readonly float[] Metallic = new float[RuneRecognitionConstants.MaskSize * RuneRecognitionConstants.MaskSize];
+        public readonly float[] BlurTemp = new float[RuneRecognitionConstants.MaskSize * RuneRecognitionConstants.MaskSize];
+        public readonly float[] BlurTransposed = new float[RuneRecognitionConstants.MaskSize * RuneRecognitionConstants.MaskSize];
+        public readonly float[] BlurResult = new float[RuneRecognitionConstants.MaskSize * RuneRecognitionConstants.MaskSize];
+        public readonly float[] Padded = new float[RuneRecognitionConstants.MaskSize + 40];
+    }
+
+    [ThreadStatic]
+    private static Scratch? t_scratch;
+    private static Scratch GetScratch() => t_scratch ??= new Scratch();
+
+    private readonly (string Name, float[] Mask)[] _templates = (catalog ?? RuneCatalog.Default).Runes
+        .Select(r => (r.DisplayName, r.Mask is float[] arr ? arr : r.Mask.ToArray())).ToArray();
     public RuneGlyphMatch Match(Bitmap image, Rectangle bounds) => Match(new RunePixels(image), bounds);
     internal RuneGlyphMatch Match(RunePixels image, Rectangle bounds)
     {
-        const int n = RuneRecognitionConstants.MaskSize;
-        var pixels = new float[n * n];
-        for (var y = 0; y < n; y++)
-            for (var x = 0; x < n; x++)
-                pixels[y * n + x] = image.Gray(bounds.X + bounds.Width * (.12 + .76 * x / n), bounds.Y + bounds.Height * (.12 + .76 * y / n));
-        if (pixels.Max() - pixels.Min() < 1) return new(null, 0, 0, RuneMatchKind.Blank);
-        var background = Blur(pixels, 6);
-        var dark = new float[pixels.Length];
-        for (var i = 0; i < pixels.Length; i++) dark[i] = Math.Max(0, background[i] - pixels[i]);
-        var match = Score(dark);
-        if (match.Kind != RuneMatchKind.Recognized)
+        var s = GetScratch();
+        var pixels = s.Pixels;
+        if (!image.SampleGrayGrid(bounds, pixels)) return new(null, 0, 0, RuneMatchKind.Blank);
+        BlurInto(pixels, s.Background, 6, s);
+        var dark = s.Dark;
+        float maxBright = 0;
+        for (var i = 0; i < pixels.Length; i++)
+        {
+            var diff = s.Background[i] - pixels[i];
+            if (diff > 0) dark[i] = diff;
+            else
+            {
+                dark[i] = 0;
+                if (-diff > maxBright) maxBright = -diff;
+            }
+        }
+        var match = Score(dark, s);
+        if (match.Kind != RuneMatchKind.Recognized && maxBright >= 6f)
         {
             // Bright metallic glyphs (e.g. silver Wisdom, gold Opulent) are brighter than parchment
             // inside their dark outline, so abs(background - pixel) recovers their full stroke.
-            var metallic = new float[pixels.Length];
-            for (var i = 0; i < pixels.Length; i++) metallic[i] = Math.Abs(background[i] - pixels[i]);
-            var alt = Score(metallic);
+            var metallic = s.Metallic;
+            for (var i = 0; i < pixels.Length; i++) metallic[i] = Math.Abs(s.Background[i] - pixels[i]);
+            var alt = Score(metallic, s);
             if (alt.Kind == RuneMatchKind.Recognized && alt.Score > match.Score) match = alt;
         }
         return match;
     }
-    private RuneGlyphMatch Score(float[] signal)
+    private RuneGlyphMatch Score(float[] signal, Scratch s)
     {
-        var pixels = Blur(signal, .5);
+        var pixels = s.BlurResult;
+        BlurInto(signal, pixels, .5, s);
         Normalize(pixels);
         float best = -1, second = -1;
         string? name = null;
-        foreach (var rune in _catalog.Runes)
+        var vecCount = Vector<float>.Count;
+        var len = pixels.Length;
+        foreach (var (displayName, mask) in _templates)
         {
-            float score = 0;
-            for (var i = 0; i < pixels.Length; i++) score += pixels[i] * rune.Mask[i];
-            if (score > best) { second = best; best = score; name = rune.DisplayName; }
+            var vSum = Vector<float>.Zero;
+            var i = 0;
+            for (; i <= len - vecCount; i += vecCount)
+                vSum += new Vector<float>(pixels, i) * new Vector<float>(mask, i);
+            var score = Vector.Sum(vSum);
+            for (; i < len; i++) score += pixels[i] * mask[i];
+            if (score > best) { second = best; best = score; name = displayName; }
             else if (score > second) second = score;
         }
         var kind = best < RuneRecognitionConstants.BlankScore ? RuneMatchKind.Blank :
@@ -47,35 +80,50 @@ public sealed class RuneGlyphMatcher(RuneCatalog? catalog = null)
     }
     private static void Normalize(float[] a)
     {
-        var mean = a.Average(); double norm = 0;
-        for (var i = 0; i < a.Length; i++) { a[i] -= mean; norm += a[i] * a[i]; }
+        float sum = 0;
+        for (var i = 0; i < a.Length; i++) sum += a[i];
+        var mean = sum / a.Length;
+        double norm = 0;
+        for (var i = 0; i < a.Length; i++) { var v = a[i] - mean; a[i] = v; norm += v * v; }
         var scale = (float)(1 / Math.Sqrt(norm + 1e-12));
-        for (var i = 0; i < a.Length; i++) a[i] *= scale;
+        var vScale = new Vector<float>(scale);
+        var vecCount = Vector<float>.Count;
+        var idx = 0;
+        for (; idx <= a.Length - vecCount; idx += vecCount)
+            (new Vector<float>(a, idx) * vScale).CopyTo(a, idx);
+        for (; idx < a.Length; idx++) a[idx] *= scale;
     }
-    private static readonly Dictionary<double, float[]> Kernels = new() { [6] = Kernel(6), [.5] = Kernel(.5) };
+    private static readonly float[] Kernel6 = Kernel(6);
+    private static readonly float[] KernelHalf = Kernel(.5);
     private static float[] Kernel(double sigma)
     {
         var radius = (int)Math.Ceiling(sigma * 3); var k = new float[radius * 2 + 1];
         for (var i = -radius; i <= radius; i++) k[i + radius] = (float)Math.Exp(-i * i / (2 * sigma * sigma));
         var sum = k.Sum(); for (var i = 0; i < k.Length; i++) k[i] /= sum; return k;
     }
-    private static float[] Blur(float[] a, double sigma)
+    private static void BlurInto(float[] a, float[] result, double sigma, Scratch s)
     {
-        const int n = 32; var k = Kernels[sigma]; var radius = k.Length / 2;
-        var temp = new float[a.Length]; var transposed = new float[a.Length]; var result = new float[a.Length];
+        const int n = 32;
+        var k = sigma > 1 ? Kernel6 : KernelHalf;
+        var radius = k.Length / 2;
+        var temp = s.BlurTemp;
+        var transposed = s.BlurTransposed;
+        var padded = s.Padded;
         static int Reflect(int x) { while (x < 0 || x >= n) x = x < 0 ? -x : 2 * n - 2 - x; return x; }
         void Horizontal(float[] source, float[] destination)
         {
-            var padded = new float[n + 2 * radius];
-            var count = System.Numerics.Vector<float>.Count;
+            var count = Vector<float>.Count;
             for (var y = 0; y < n; y++)
             {
-                for (var x = -radius; x < n + radius; x++) padded[x + radius] = source[y * n + Reflect(x)];
+                var row = y * n;
+                for (var x = -radius; x < 0; x++) padded[x + radius] = source[row + Reflect(x)];
+                Array.Copy(source, row, padded, radius, n);
+                for (var x = n; x < n + radius; x++) padded[x + radius] = source[row + Reflect(x)];
                 for (var x = 0; x < n; x += count)
                 {
-                    var sum = System.Numerics.Vector<float>.Zero;
-                    for (var j = 0; j < k.Length; j++) sum += new System.Numerics.Vector<float>(padded, x + j) * k[j];
-                    sum.CopyTo(destination, y * n + x);
+                    var sum = Vector<float>.Zero;
+                    for (var j = 0; j < k.Length; j++) sum += new Vector<float>(padded, x + j) * k[j];
+                    sum.CopyTo(destination, row + x);
                 }
             }
         }
@@ -83,7 +131,6 @@ public sealed class RuneGlyphMatcher(RuneCatalog? catalog = null)
         for (var y = 0; y < n; y++) for (var x = 0; x < n; x++) transposed[x * n + y] = temp[y * n + x];
         Horizontal(transposed, temp);
         for (var y = 0; y < n; y++) for (var x = 0; x < n; x++) result[y * n + x] = temp[x * n + y];
-        return result;
     }
 }
 
@@ -108,11 +155,64 @@ internal sealed class RunePixels
         finally { bitmap.UnlockBits(data); }
     }
     public Color ColorAt(int x, int y) { var i = Math.Clamp(y, 0, Height - 1) * _stride + Math.Clamp(x, 0, Width - 1) * 3; return Color.FromArgb(_pixels[i + 2], _pixels[i + 1], _pixels[i]); }
-    public float Gray(double x, double y)
+    public int LumAt(int x, int y) { var i = Math.Clamp(y, 0, Height - 1) * _stride + Math.Clamp(x, 0, Width - 1) * 3; return (_pixels[i] + _pixels[i + 1] + _pixels[i + 2]) / 3; }
+    public bool SampleGrayGrid(Rectangle bounds, float[] dest)
     {
-        var ix = (int)Math.Floor(x); var iy = (int)Math.Floor(y); var dx = (float)(x - ix); var dy = (float)(y - iy);
-        static float L(Color c) => .299f * c.R + .587f * c.G + .114f * c.B;
-        return (L(ColorAt(ix, iy)) * (1 - dx) + L(ColorAt(ix + 1, iy)) * dx) * (1 - dy) + (L(ColorAt(ix, iy + 1)) * (1 - dx) + L(ColorAt(ix + 1, iy + 1)) * dx) * dy;
+        const int n = RuneRecognitionConstants.MaskSize;
+        var maxX = Width - 1;
+        var maxY = Height - 1;
+        var startX = bounds.X + bounds.Width * .12;
+        var stepX = bounds.Width * .76 / n;
+        var startY = bounds.Y + bounds.Height * .12;
+        var stepY = bounds.Height * .76 / n;
+        float min = float.MaxValue, max = float.MinValue;
+        var idx = 0;
+        for (var y = 0; y < n; y++)
+        {
+            var sy = startY + y * stepY;
+            var iy0 = (int)Math.Floor(sy);
+            var dy = (float)(sy - iy0);
+            var y0 = Math.Clamp(iy0, 0, maxY) * _stride;
+            var y1 = Math.Clamp(iy0 + 1, 0, maxY) * _stride;
+            var wy0 = 1f - dy;
+            for (var x = 0; x < n; x++)
+            {
+                var sx = startX + x * stepX;
+                var ix0 = (int)Math.Floor(sx);
+                var dx = (float)(sx - ix0);
+                var x0 = Math.Clamp(ix0, 0, maxX) * 3;
+                var x1 = Math.Clamp(ix0 + 1, 0, maxX) * 3;
+                var i00 = y0 + x0; var i10 = y0 + x1;
+                var i01 = y1 + x0; var i11 = y1 + x1;
+                var l00 = .299f * _pixels[i00 + 2] + .587f * _pixels[i00 + 1] + .114f * _pixels[i00];
+                var l10 = .299f * _pixels[i10 + 2] + .587f * _pixels[i10 + 1] + .114f * _pixels[i10];
+                var l01 = .299f * _pixels[i01 + 2] + .587f * _pixels[i01 + 1] + .114f * _pixels[i01];
+                var l11 = .299f * _pixels[i11 + 2] + .587f * _pixels[i11 + 1] + .114f * _pixels[i11];
+                var g = (l00 * (1f - dx) + l10 * dx) * wy0 + (l01 * (1f - dx) + l11 * dx) * dy;
+                dest[idx++] = g;
+                if (g < min) min = g;
+                if (g > max) max = g;
+            }
+        }
+        return max - min >= 1f;
+    }
+    public bool HasInteriorContrast(Rectangle b, int minRange)
+    {
+        var min = 255; var max = 0;
+        var maxX = Width - 1; var maxY = Height - 1;
+        for (var y = 0; y < 8; y++)
+        {
+            var py = Math.Clamp(b.Top + (int)(b.Height * (.15 + .7 * y / 7)), 0, maxY) * _stride;
+            for (var x = 0; x < 8; x++)
+            {
+                var off = py + Math.Clamp(b.Left + (int)(b.Width * (.15 + .7 * x / 7)), 0, maxX) * 3;
+                var v = (_pixels[off] + _pixels[off + 1] + _pixels[off + 2]) / 3;
+                if (v < min) min = v;
+                if (v > max) max = v;
+                if (max - min >= minRange) return true;
+            }
+        }
+        return false;
     }
     // Upper-quartile interior samples estimate parchment without dark glyph/frame pixels.
     // Sampling inside the slot also excludes bright debug outlines outside its border.

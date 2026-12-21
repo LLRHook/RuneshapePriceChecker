@@ -1,4 +1,6 @@
 ﻿using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.Extensions.Logging;
 using Windows.Globalization;
 using Windows.Graphics.Imaging;
@@ -111,18 +113,78 @@ internal sealed class WindowsOcrEngine
         return profileEngine is null ? null : (profileEngine, "user-profile", false);
     }
 
+    private static SoftwareBitmap ToSoftwareBitmap(Bitmap bitmap)
+    {
+        var width = bitmap.Width;
+        var height = bitmap.Height;
+        var rect = new Rectangle(0, 0, width, height);
+        var data = bitmap.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
+        try
+        {
+            var rowBytes = width * 4;
+            var pixels = new byte[rowBytes * height];
+            if (data.Stride == rowBytes)
+            {
+                Marshal.Copy(data.Scan0, pixels, 0, pixels.Length);
+            }
+            else
+            {
+                for (var y = 0; y < height; y++)
+                    Marshal.Copy(data.Scan0 + y * data.Stride, pixels, y * rowBytes, rowBytes);
+            }
+            return SoftwareBitmap.CreateCopyFromBuffer(
+                pixels.AsBuffer(), BitmapPixelFormat.Bgra8, width, height, BitmapAlphaMode.Premultiplied);
+        }
+        finally
+        {
+            bitmap.UnlockBits(data);
+        }
+    }
+
+    public string[] RecognizeBatch(IReadOnlyList<Bitmap> bitmaps)
+    {
+        var count = bitmaps.Count;
+        if (count == 0) return [];
+        var softwareBitmaps = new SoftwareBitmap[count];
+        var tasks = new Task<OcrResult>[count];
+        try
+        {
+            for (var i = 0; i < count; i++)
+            {
+                softwareBitmaps[i] = ToSoftwareBitmap(bitmaps[i]);
+                tasks[i] = _engine.RecognizeAsync(softwareBitmaps[i]).AsTask();
+            }
+            var ocrResults = Task.WhenAll(tasks).GetAwaiter().GetResult();
+            var output = new string[count];
+            for (var i = 0; i < count; i++)
+            {
+                var lines = ocrResults[i].Lines;
+                if (lines.Count == 0) { output[i] = string.Empty; continue; }
+                var lineTexts = new string[lines.Count];
+                for (var l = 0; l < lines.Count; l++)
+                {
+                    var words = lines[l].Words;
+                    var ws = new string[words.Count];
+                    for (var w = 0; w < words.Count; w++) ws[w] = words[w].Text;
+                    lineTexts[l] = string.Join(" ", ws);
+                }
+                output[i] = string.Join("\n", lineTexts);
+            }
+            return output;
+        }
+        finally
+        {
+            for (var i = 0; i < count; i++) softwareBitmaps[i]?.Dispose();
+        }
+    }
+
     public string Recognize(Bitmap bitmap, out int[] wordYPositions, int upscaleFactor, OcrPerfTiming? perf = null)
     {
         long? sw = perf is not null ? OcrPerfTiming.RecordStart(OcrPerfTiming.Slot.Recognize) : null;
 
         try
         {
-            using var ms = new MemoryStream();
-            bitmap.Save(ms, ImageFormat.Bmp);
-            ms.Position = 0;
-            using var stream = ms.AsRandomAccessStream();
-            var decoder = BitmapDecoder.CreateAsync(stream).GetAwaiter().GetResult();
-            using var softwareBitmap = decoder.GetSoftwareBitmapAsync().GetAwaiter().GetResult();
+            using var softwareBitmap = ToSoftwareBitmap(bitmap);
 
             var result = _engine.RecognizeAsync(softwareBitmap).GetAwaiter().GetResult();
             var positions = new List<int>(result.Lines.Count);

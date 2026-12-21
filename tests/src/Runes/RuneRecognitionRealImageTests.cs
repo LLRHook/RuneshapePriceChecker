@@ -160,4 +160,35 @@ public class RuneRecognitionRealImageTests(ITestOutputHelper output)
         Assert.Contains("Volcanic", advice.Rows[1].Text);
         Assert.Contains("Power: Ward", advice.Rows[1].Text);
     }
+    [Fact]
+    public void Real1440pFiveRowMixedScreenshotHasNoPhantomTilesAndRecommendsReroll()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root != null && !File.Exists(Path.Combine(root.FullName, "RuneshapePriceChecker.csproj"))) root = root.Parent;
+        var path = Path.Combine(root!.FullName, "tests", "fixtures", "real-5row-1440p.png");
+        using var image = new Bitmap(path);
+        var rowCenters = new[] { 147, 210, 273, 336, 399 };
+        var rewards = new[] { "3x Greater Orb of Augmentation", "1x Uncut Spirit Gem (Level 19)", "1x Lesser Jeweller's Orb", "3x Regal Orb", "2x Exalted Orb" };
+        // Warmup once, then measure cold-cache scan latency.
+        _ = new RuneTileLocator().Locate(image, rowCenters, 1440, 0);
+        var sw = Stopwatch.StartNew();
+        var located = new RuneTileLocator().Locate(image, rowCenters, 1440, 0);
+        var tLocate = sw.Elapsed.TotalMilliseconds;
+        var rows = new RuneBorderClassifier().Classify(image, located);
+        var tClassify = sw.Elapsed.TotalMilliseconds - tLocate;
+        var prices = new Dictionary<int, decimal> { [0] = 2m, [1] = 30m, [2] = 1m, [3] = 3m, [4] = 2m };
+        var advice = new RemnantAdvisor().Evaluate(new LeagueWindowSnapshot(rewards, DateTimeOffset.UtcNow, RowRunes: rows), new AdvisorOptions(), prices, divineChaosValue: 150m);
+        output.WriteLine($"Locate={tLocate:F1}ms Classify={tClassify:F1}ms Action={advice.Action} Banner={advice.ActionBanner}");
+        for (var i = 0; i < rows.Count; i++)
+            output.WriteLine($"{i} ({rewards[i]}): [{advice.Rows[i].Verdict}] {advice.Rows[i].Text} | " +
+                string.Join("; ", rows[i].Tiles.Select(t => $"{t.RuneName ?? "?"}({t.MatchKind}) {t.Score:F3}/{t.SecondBestScore:F3} {t.BorderKind}")));
+        Assert.Equal([5, 5, 3, 3, 3], rows.Select(r => r.Tiles.Count));
+        Assert.All(rows.SelectMany(r => r.Tiles), t => Assert.Equal(RuneMatchKind.Recognized, t.MatchKind));
+        Assert.Equal(RowVerdict.AvoidRed, advice.Rows[0].Verdict);
+        Assert.Equal(RowVerdict.CarefulAmber, advice.Rows[1].Verdict);
+        Assert.Equal(RowVerdict.AvoidRed, advice.Rows[2].Verdict);
+        Assert.Equal(RowVerdict.CarefulAmber, advice.Rows[3].Verdict);
+        Assert.Equal(RowVerdict.CarefulAmber, advice.Rows[4].Verdict);
+        Assert.Equal(RemnantAction.RerollLiquidVerisium, advice.Action);
+    }
 }

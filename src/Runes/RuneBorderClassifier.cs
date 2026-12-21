@@ -3,9 +3,11 @@ namespace RuneshapePriceChecker.Runes;
 /// <summary>Conservative provisional gold classifier. Multiple rows must agree on a column.</summary>
 public sealed class RuneBorderClassifier
 {
-    public IReadOnlyList<RowRuneScanResult> Classify(Bitmap bitmap, IReadOnlyList<RowRuneScanResult> rows, bool experimental = true)
+    public IReadOnlyList<RowRuneScanResult> Classify(Bitmap bitmap, IReadOnlyList<RowRuneScanResult> rows, bool experimental = true) =>
+        Classify(new RunePixels(bitmap), rows, experimental);
+
+    internal IReadOnlyList<RowRuneScanResult> Classify(RunePixels pixels, IReadOnlyList<RowRuneScanResult> rows, bool experimental = true)
     {
-        var pixels = new RunePixels(bitmap);
         var colors = rows.Select(row => row.Tiles.Select(tile => Ring(pixels, tile.Bounds)).ToArray()).ToArray();
         var outerColors = rows.Select(row => row.Tiles.Select(tile => OuterGoldRing(pixels, tile.Bounds)).ToArray()).ToArray();
         var blueColumns = Enumerable.Range(0, 10).Where(c =>
@@ -69,50 +71,60 @@ public sealed class RuneBorderClassifier
         }
         return result.AsReadOnly();
     }
+    private static readonly double[] OuterInsets = [-.11, -.09, -.07, -.05, -.03, -.01];
+    private static readonly double[] InnerInsets = [-.03, 0, .015, .03, .045];
+
     private static Color OuterGoldRing(RunePixels pixels, Rectangle b)
     {
         // Real PoE2 carry-forward gold wraps outside the dark brown inner tile border.
         // Glyph alignment can shift bounds by 2-3 px, so find the gold band on each
         // side independently and take the 2nd-lowest side (requiring >= 3 gold sides).
-        var sideBest = new Color[4];
+        Span<int> sideBestArgb = stackalloc int[4];
+        Span<byte> red = stackalloc byte[30];
+        Span<byte> green = stackalloc byte[30];
+        Span<byte> blue = stackalloc byte[30];
         for (var side = 0; side < 4; side++)
         {
-            Color best = default; var bestScore = int.MinValue;
-            foreach (var inset in new[] { -.11, -.09, -.07, -.05, -.03, -.01 })
+            var bestArgb = 0; var bestScore = int.MinValue;
+            foreach (var inset in OuterInsets)
             {
-                var red = new List<int>(); var green = new List<int>(); var blue = new List<int>();
                 for (var i = 0; i < 30; i++)
                 {
                     var t = .2 + .6 * i / 29;
                     var (x, y) = side switch { 0 => (t, inset), 1 => (t, 1 - inset), 2 => (inset, t), _ => (1 - inset, t) };
                     var c = pixels.ColorAt((int)Math.Round(b.X + x * b.Width), (int)Math.Round(b.Y + y * b.Height));
-                    red.Add(c.R); green.Add(c.G); blue.Add(c.B);
+                    red[i] = c.R; green[i] = c.G; blue[i] = c.B;
                 }
                 red.Sort(); green.Sort(); blue.Sort();
-                var color = Color.FromArgb(red[15], green[15], blue[15]);
-                var score = color.G - color.B;
-                if (score > bestScore) { best = color; bestScore = score; }
+                var score = green[15] - blue[15];
+                if (score > bestScore) { bestArgb = (255 << 24) | (red[15] << 16) | (green[15] << 8) | blue[15]; bestScore = score; }
             }
-            sideBest[side] = best;
+            sideBestArgb[side] = bestArgb;
         }
-        Array.Sort(sideBest, (a, c) => (a.G - a.B).CompareTo(c.G - c.B));
-        return sideBest[1];
+        sideBestArgb.Sort((a, c) => (((a >> 8) & 0xFF) - (a & 0xFF)).CompareTo(((c >> 8) & 0xFF) - (c & 0xFF)));
+        return Color.FromArgb(sideBestArgb[1]);
     }
     private static Color Ring(RunePixels pixels, Rectangle b)
     {
         Color best = default; var lowest = int.MaxValue;
+        Span<byte> red = stackalloc byte[160];
+        Span<byte> green = stackalloc byte[160];
+        Span<byte> blue = stackalloc byte[160];
         // Search the narrow outer ring: glyph matching can land a pixel inside the brackets.
-        foreach (var inset in new[] { -.03, 0, .015, .03, .045 })
+        foreach (var inset in InnerInsets)
         {
-            var red = new List<int>(); var green = new List<int>(); var blue = new List<int>();
+            var idx = 0;
             for (var i = 0; i < 40; i++)
             {
                 var t = .2 + .6 * i / 39;
-                foreach (var (x, y) in new[] { (t, inset), (t, 1 - inset), (inset, t), (1 - inset, t) })
-                {
-                    var c = pixels.ColorAt((int)Math.Round(b.X + x * b.Width), (int)Math.Round(b.Y + y * b.Height));
-                    red.Add(c.R); green.Add(c.G); blue.Add(c.B);
-                }
+                var c0 = pixels.ColorAt((int)Math.Round(b.X + t * b.Width), (int)Math.Round(b.Y + inset * b.Height));
+                red[idx] = c0.R; green[idx] = c0.G; blue[idx] = c0.B; idx++;
+                var c1 = pixels.ColorAt((int)Math.Round(b.X + t * b.Width), (int)Math.Round(b.Y + (1 - inset) * b.Height));
+                red[idx] = c1.R; green[idx] = c1.G; blue[idx] = c1.B; idx++;
+                var c2 = pixels.ColorAt((int)Math.Round(b.X + inset * b.Width), (int)Math.Round(b.Y + t * b.Height));
+                red[idx] = c2.R; green[idx] = c2.G; blue[idx] = c2.B; idx++;
+                var c3 = pixels.ColorAt((int)Math.Round(b.X + (1 - inset) * b.Width), (int)Math.Round(b.Y + t * b.Height));
+                red[idx] = c3.R; green[idx] = c3.G; blue[idx] = c3.B; idx++;
             }
             red.Sort(); green.Sort(); blue.Sort();
             var color = Color.FromArgb(red[80], green[80], blue[80]);
