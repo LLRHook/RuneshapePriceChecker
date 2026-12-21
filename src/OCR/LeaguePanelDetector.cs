@@ -43,13 +43,13 @@ public sealed class LeaguePanelDetector(IOptionsMonitor<OcrOptions>? options = n
         if (rawBright) { _brightStreak++; _darkStreak = 0; }
         else { _darkStreak++; _brightStreak = 0; }
 
-        if (!IsOpen && _brightStreak >= 3)
+        if (!IsOpen && _brightStreak >= 2)
         {
             IsOpen = true;
             logger?.LogDebug("Panel OPEN detected (brightStreak={BrightStreak} brightness={Bri} blackPixels={Black}/{Total})",
                 _brightStreak, diag.AvgBrightness, diag.BlackCount, diag.TotalCount);
         }
-        else if (IsOpen && _darkStreak >= 3)
+        else if (IsOpen && _darkStreak >= 1)
         {
             IsOpen = false;
             logger?.LogDebug("Panel CLOSED detected (darkStreak={DarkStreak} brightness={Bri} blackPixels={Black}/{Total})",

@@ -81,8 +81,8 @@ public sealed class DashboardViewModel(string configPath)
     public bool OpenWithPoE2 { get; set; }
     public bool AutoRestartOnCrash { get; set; }
     public bool SendAutomaticCrashReports { get; set; }
-    public string CaptureMode { get; set; } = "printwindow";
-    public int ScanIntervalMs { get; set; } = 100;
+    public string CaptureMode { get; set; } = "desktop";
+    public int ScanIntervalMs { get; set; } = 20;
     public bool OverlayScaleAuto { get; set; } = true;
     public float OverlayScaleValue { get; set; } = 1f;
 
@@ -181,8 +181,8 @@ public sealed class DashboardViewModel(string configPath)
 
                 OcrLanguage = ocr.Str("Language", "eng");
                 OcrBackend = ocr.Str("OcrBackend", "windows");
-                CaptureMode = ocr.Str("CaptureMode", "printwindow");
-                ScanIntervalMs = ocr.Val("ScanIntervalMs", 100);
+                CaptureMode = ocr.Str("CaptureMode", "desktop");
+                ScanIntervalMs = ocr.Val("ScanIntervalMs", 20);
             }
 
             if (root["App"] is JsonNode appSettings)

@@ -34,9 +34,9 @@ public sealed class OcrOptions
     public int OcrEngineMode { get; set; } = 2;
 
     public string OcrBackend { get; set; } = "windows";
-    public string CaptureMode { get; set; } = "printwindow";
-    [Range(50, 200)]
-    public int ScanIntervalMs { get; set; } = 100;
+    public string CaptureMode { get; set; } = "desktop";
+    [Range(16, 200)]
+    public int ScanIntervalMs { get; set; } = 20;
     public bool BypassOcrCache { get; set; }
     public int PerfMetricsInterval { get; set; }
 

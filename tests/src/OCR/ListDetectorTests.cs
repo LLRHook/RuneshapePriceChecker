@@ -68,27 +68,21 @@ public class ListDetectorTests
     }
 
     [Fact]
-    public void Update_ThreeBrightFrames_BecomesOpen()
+    public void Update_TwoBrightFrames_BecomesOpen()
     {
         var d = new LeaguePanelDetector();
         _ = d.Update(SharedBright, out _);
-        _ = d.Update(SharedBright, out _);
-        Assert.False(d.IsOpen); // 2 frames not enough
+        Assert.False(d.IsOpen); // 1 frame not enough
         Assert.True(d.Update(SharedBright, out _));
         Assert.True(d.IsOpen);
     }
 
     [Fact]
-    public void Update_ThreeDarkFramesAfterOpen_BecomesClosed()
+    public void Update_SingleDarkFrameAfterOpen_BecomesClosedImmediately()
     {
         var d = new LeaguePanelDetector();
         _ = d.Update(SharedBright, out _);
         _ = d.Update(SharedBright, out _);
-        _ = d.Update(SharedBright, out _);
-        Assert.True(d.IsOpen);
-        _ = d.Update(SharedDark, out _);
-        Assert.True(d.IsOpen);
-        _ = d.Update(SharedDark, out _);
         Assert.True(d.IsOpen);
         Assert.False(d.Update(SharedDark, out _));
         Assert.False(d.IsOpen);
@@ -111,8 +105,7 @@ public class ListDetectorTests
         _ = d.Update(SharedBright, out _);
         _ = d.Update(SharedDark, out _); // resets bright streak
         _ = d.Update(SharedBright, out _);
-        _ = d.Update(SharedBright, out _);
-        Assert.False(d.IsOpen); // only 2 consecutive bright after reset
+        Assert.False(d.IsOpen); // only 1 consecutive bright after reset
         _ = d.Update(SharedBright, out _);
         Assert.True(d.IsOpen);
     }
@@ -123,13 +116,9 @@ public class ListDetectorTests
         var d = new LeaguePanelDetector();
         _ = d.Update(SharedBright, out _);
         _ = d.Update(SharedBright, out _);
-        _ = d.Update(SharedBright, out _);
         Assert.True(d.IsOpen);
         _ = d.Update(SharedDark, out _);
-        _ = d.Update(SharedDark, out _);
-        _ = d.Update(SharedDark, out _);
         Assert.False(d.IsOpen);
-        _ = d.Update(SharedBright, out _);
         _ = d.Update(SharedBright, out _);
         _ = d.Update(SharedBright, out _);
         Assert.True(d.IsOpen);

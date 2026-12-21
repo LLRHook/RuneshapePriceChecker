@@ -71,7 +71,7 @@ public sealed class LeaguePricingWorker(
         return false;
     }
 
-    private const double MinIntervalMs = 50;  // Never scan faster than this
+    private const double MinIntervalMs = 16;  // Never scan faster than ~60 Hz
     private static readonly TimeSpan StaleRenderTimeout = TimeSpan.FromMilliseconds(180);
     private OcrCaptureRegion? _lastRenderedRegion;
     private string _lastSnapshotHash = string.Empty;

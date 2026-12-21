@@ -87,10 +87,11 @@ public class LeaguePricingWorkerTests
     }
 
     [Fact]
-    public void TargetCycleMs_DefaultsTo100Milliseconds()
+    public void TargetCycleMs_DefaultsTo20Milliseconds()
     {
         var options = new OcrOptions();
-        Assert.Equal(100, options.ScanIntervalMs);
+        Assert.Equal(20, options.ScanIntervalMs);
+        Assert.Equal("desktop", options.CaptureMode);
     }
 
     [Fact]

@@ -70,15 +70,14 @@ public sealed class PanelLayoutSelectorTests
         using var keyboard = Anchor(203, 110);
         using var pad = Anchor(149, 70);
         Assert.False(_selector.Update(keyboard, dark));
-        Assert.False(_selector.Update(keyboard, dark));
         Assert.True(_selector.Update(keyboard, dark));
         Assert.False(_selector.ControllerActive);
-        for (int i = 0; i < 3; i++) Assert.True(_selector.Update(dark, pad));
+        Assert.False(_selector.Update(dark, pad));
+        Assert.True(_selector.Update(dark, pad));
         Assert.True(_selector.ControllerActive);
-        for (int i = 0; i < 3; i++) _selector.Update(dark, dark);
         Assert.False(_selector.Update(dark, dark));
         Assert.True(_selector.ControllerActive);
-        for (int i = 0; i < 3; i++) _selector.Update(keyboard, dark);
+        for (int i = 0; i < 2; i++) _selector.Update(keyboard, dark);
         Assert.False(_selector.ControllerActive);
     }
 

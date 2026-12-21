@@ -484,8 +484,8 @@ public sealed partial class DashboardWindow : Window
         _vm.SaveDebugImages = SaveDebugImagesCheck.IsChecked == true;
         // Language is auto-detected from game config - leave _vm.OcrLanguage as-is
         _vm.OcrBackend = (OcrBackendCombo.SelectedItem as string)?.ToLowerInvariant() ?? "windows";
-        _vm.CaptureMode = (CaptureModeCombo.SelectedItem as string)?.ToLowerInvariant() ?? "printwindow";
-        _vm.ScanIntervalMs = int.TryParse(ScanIntervalBox.Text, NumberStyles.Any, CultureInfo.InvariantCulture, out var si) ? Math.Clamp(si, 50, 200) : 100;
+        _vm.CaptureMode = (CaptureModeCombo.SelectedItem as string)?.ToLowerInvariant() ?? "desktop";
+        _vm.ScanIntervalMs = int.TryParse(ScanIntervalBox.Text, NumberStyles.Any, CultureInfo.InvariantCulture, out var si) ? Math.Clamp(si, 16, 200) : 20;
         _vm.OverlayScaleAuto = OverlayScaleAutoCheck.IsChecked == true;
         if (float.TryParse(OverlayScaleBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var osv))
             _vm.OverlayScaleValue = Math.Clamp(osv, 0.5f, 4f);

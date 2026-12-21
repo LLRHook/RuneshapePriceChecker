@@ -12,14 +12,16 @@ public sealed class RuneTileLocator(RuneGlyphMatcher? matcher = null)
         // slots while retaining small cursor strokes, dark tooltips, and the thin tile frame.
         var background = pixels.BackgroundColor(b);
         var luminance = Math.Max(reference, (background.R + background.G + background.B) / 3.0);
-        var occluded = 0;
-        for (var y = b.Top; y < b.Bottom; y++)
-            for (var x = b.Left; x < b.Right; x++)
+        var occluded = 0; var sampled = 0;
+        var step = Math.Max(1, b.Width / 22);
+        for (var y = b.Top; y < b.Bottom; y += step)
+            for (var x = b.Left; x < b.Right; x += step)
             {
+                sampled++;
                 var c = pixels.ColorAt(x, y); var value = (c.R + c.G + c.B) / 3;
                 if (value <= luminance * .3 || (Math.Abs(c.R - c.B) < value * .07 && value < 235)) occluded++;
             }
-        if (occluded > b.Width * b.Height / 4) return true;
+        if (occluded > sampled / 4) return true;
         // Brackets are about two thirds of the interior parchment luminance.
         // A ratio survives brightness shifts; bright exterior debug strokes cannot qualify.
         var frameCutoff = luminance * .64;

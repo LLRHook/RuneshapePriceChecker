@@ -89,7 +89,7 @@ public sealed class Poe2WindowResolutionService(
                 logger.LogWarning(ex, "Failed to refresh PoE2 window resolution state.");
             }
 
-            await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken).ConfigureAwait(false);
+            await Task.Delay(TimeSpan.FromMilliseconds(250), stoppingToken).ConfigureAwait(false);
         }
     }
 

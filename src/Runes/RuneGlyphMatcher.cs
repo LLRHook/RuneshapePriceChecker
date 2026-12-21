@@ -96,10 +96,16 @@ internal sealed class RunePixels
     public RunePixels(Bitmap bitmap)
     {
         Width = bitmap.Width; Height = bitmap.Height;
-        using var copy = bitmap.Clone(new Rectangle(0, 0, Width, Height), System.Drawing.Imaging.PixelFormat.Format24bppRgb);
-        var data = copy.LockBits(new Rectangle(0, 0, Width, Height), System.Drawing.Imaging.ImageLockMode.ReadOnly, copy.PixelFormat);
-        try { _stride = Math.Abs(data.Stride); _pixels = new byte[_stride * Height]; for (var y = 0; y < Height; y++) System.Runtime.InteropServices.Marshal.Copy(data.Scan0 + y * data.Stride, _pixels, y * _stride, _stride); }
-        finally { copy.UnlockBits(data); }
+        var rect = new Rectangle(0, 0, Width, Height);
+        var data = bitmap.LockBits(rect, System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+        try
+        {
+            _stride = Math.Abs(data.Stride);
+            _pixels = new byte[_stride * Height];
+            if (data.Stride > 0) System.Runtime.InteropServices.Marshal.Copy(data.Scan0, _pixels, 0, _pixels.Length);
+            else for (var y = 0; y < Height; y++) System.Runtime.InteropServices.Marshal.Copy(data.Scan0 + y * data.Stride, _pixels, y * _stride, _stride);
+        }
+        finally { bitmap.UnlockBits(data); }
     }
     public Color ColorAt(int x, int y) { var i = Math.Clamp(y, 0, Height - 1) * _stride + Math.Clamp(x, 0, Width - 1) * 3; return Color.FromArgb(_pixels[i + 2], _pixels[i + 1], _pixels[i]); }
     public float Gray(double x, double y)
@@ -112,16 +118,34 @@ internal sealed class RunePixels
     // Sampling inside the slot also excludes bright debug outlines outside its border.
     public Color BackgroundColor(Rectangle b)
     {
-        var samples = new List<Color>();
+        Span<byte> rs = stackalloc byte[64];
+        Span<byte> gs = stackalloc byte[64];
+        Span<byte> bs = stackalloc byte[64];
+        var idx = 0;
         for (var y = 0; y < 8; y++)
+        {
+            var py = Math.Clamp(b.Top + (int)(b.Height * (.2 + .6 * y / 7)), 0, Height - 1) * _stride;
             for (var x = 0; x < 8; x++)
-                samples.Add(ColorAt(b.Left + (int)(b.Width * (.2 + .6 * x / 7)),
-                    b.Top + (int)(b.Height * (.2 + .6 * y / 7))));
-        return Color.FromArgb(samples.Select(c => (int)c.R).Order().ElementAt(48),
-            samples.Select(c => (int)c.G).Order().ElementAt(48), samples.Select(c => (int)c.B).Order().ElementAt(48));
+            {
+                var off = py + Math.Clamp(b.Left + (int)(b.Width * (.2 + .6 * x / 7)), 0, Width - 1) * 3;
+                bs[idx] = _pixels[off];
+                gs[idx] = _pixels[off + 1];
+                rs[idx] = _pixels[off + 2];
+                idx++;
+            }
+        }
+        rs.Sort(); gs.Sort(); bs.Sort();
+        return Color.FromArgb(rs[48], gs[48], bs[48]);
     }
     public long DenseHash()
     {
-        unchecked { long hash = 17; foreach (var b in _pixels) hash = hash * 31 + b; return hash; }
+        unchecked
+        {
+            ulong hash = 17;
+            var chunks = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, ulong>(_pixels);
+            for (var i = 0; i < chunks.Length; i++) hash = hash * 0x9E3779B97F4A7C15UL ^ chunks[i];
+            for (var i = chunks.Length * 8; i < _pixels.Length; i++) hash = hash * 31 + _pixels[i];
+            return (long)hash;
+        }
     }
 }

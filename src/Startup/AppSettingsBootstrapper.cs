@@ -65,7 +65,7 @@ public static class AppSettingsBootstrapper
         },
         "HideDebugOverlayWhenInterfaceNotDetected": false,
         "OcrBackend": "windows",
-        "CaptureMode": "printwindow",
+        "CaptureMode": "desktop",
         "TesseractDataPath": "",
         "EnableImagePreprocessing": true,
         "BinarizationThreshold": 145,
@@ -80,7 +80,7 @@ public static class AppSettingsBootstrapper
 
         "DebugImageDirectory": "",
         "OcrEngineMode": 2,
-        "ScanIntervalMs": 100,
+        "ScanIntervalMs": 20,
         "BypassOcrCache": false,
         "PerfMetricsInterval": 0,
         "OverlayScale": null
