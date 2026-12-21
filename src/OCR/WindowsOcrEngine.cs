@@ -14,6 +14,8 @@ namespace RuneshapePriceChecker.OCR;
 internal sealed class WindowsOcrEngine
 {
     private readonly OcrEngine _engine;
+    private readonly List<OcrEngine> _enginePool;
+    private readonly string? _resolvedLangTag;
     internal string RequestedLanguageTag { get; }
     internal string ActualLanguageTag { get; }
     internal bool IsExactLanguageMatch { get; }
@@ -49,19 +51,35 @@ internal sealed class WindowsOcrEngine
                 _engine = selection.Value.Engine;
                 ActualLanguageTag = selection.Value.ActualLanguageTag;
                 IsExactLanguageMatch = selection.Value.IsExact;
+                _resolvedLangTag = ActualLanguageTag == "user-profile" ? null : ActualLanguageTag;
+                _enginePool = [_engine];
                 return;
             }
 
             _engine = OcrEngine.TryCreateFromUserProfileLanguages()
                       ?? throw new InvalidOperationException("Windows OCR engine not available on this system.");
             ActualLanguageTag = "user-profile";
+            _enginePool = [_engine];
         }
         else
         {
             _engine = OcrEngine.TryCreateFromUserProfileLanguages()
                 ?? throw new InvalidOperationException("No Windows OCR language available.");
             ActualLanguageTag = "user-profile";
+            _enginePool = [_engine];
         }
+    }
+
+    private OcrEngine CreateAdditionalEngine() =>
+        (_resolvedLangTag is not null ? OcrEngine.TryCreateFromLanguage(new Language(_resolvedLangTag)) : null)
+        ?? OcrEngine.TryCreateFromUserProfileLanguages()
+        ?? _engine;
+
+    private void EnsurePoolSize(int count)
+    {
+        var target = Math.Min(count, 8);
+        while (_enginePool.Count < target)
+            _enginePool.Add(CreateAdditionalEngine());
     }
 
     internal static bool IsExactLanguageAvailable(string? appLanguage)
@@ -145,30 +163,38 @@ internal sealed class WindowsOcrEngine
     {
         var count = bitmaps.Count;
         if (count == 0) return [];
+        EnsurePoolSize(count);
         var softwareBitmaps = new SoftwareBitmap[count];
-        var tasks = new Task<OcrResult>[count];
+        var output = new string[count];
         try
         {
             for (var i = 0; i < count; i++)
-            {
                 softwareBitmaps[i] = ToSoftwareBitmap(bitmaps[i]);
-                tasks[i] = _engine.RecognizeAsync(softwareBitmaps[i]).AsTask();
-            }
-            var ocrResults = Task.WhenAll(tasks).GetAwaiter().GetResult();
-            var output = new string[count];
-            for (var i = 0; i < count; i++)
+
+            // Each OcrEngine COM instance handles one RecognizeAsync call at a time;
+            // fan out across independent pooled engines in chunks of pool size.
+            var poolCount = _enginePool.Count;
+            for (var offset = 0; offset < count; offset += poolCount)
             {
-                var lines = ocrResults[i].Lines;
-                if (lines.Count == 0) { output[i] = string.Empty; continue; }
-                var lineTexts = new string[lines.Count];
-                for (var l = 0; l < lines.Count; l++)
+                var batch = Math.Min(poolCount, count - offset);
+                var tasks = new Task<OcrResult>[batch];
+                for (var j = 0; j < batch; j++)
+                    tasks[j] = _enginePool[j].RecognizeAsync(softwareBitmaps[offset + j]).AsTask();
+                var ocrResults = Task.WhenAll(tasks).GetAwaiter().GetResult();
+                for (var j = 0; j < batch; j++)
                 {
-                    var words = lines[l].Words;
-                    var ws = new string[words.Count];
-                    for (var w = 0; w < words.Count; w++) ws[w] = words[w].Text;
-                    lineTexts[l] = string.Join(" ", ws);
+                    var lines = ocrResults[j].Lines;
+                    if (lines.Count == 0) { output[offset + j] = string.Empty; continue; }
+                    var lineTexts = new string[lines.Count];
+                    for (var l = 0; l < lines.Count; l++)
+                    {
+                        var words = lines[l].Words;
+                        var ws = new string[words.Count];
+                        for (var w = 0; w < words.Count; w++) ws[w] = words[w].Text;
+                        lineTexts[l] = string.Join(" ", ws);
+                    }
+                    output[offset + j] = string.Join("\n", lineTexts);
                 }
-                output[i] = string.Join("\n", lineTexts);
             }
             return output;
         }
