@@ -103,4 +103,36 @@ public class BrightnessSafetyRegressionTests(ITestOutputHelper output)
         Assert.Equal(new[]{"Mind Rune",""},snapshot.ItemNames);Assert.Equal(new[]{10,57},snapshot.RowYPositions);Assert.Equal(19,snapshot.RowBounds![1].Height);
         var advice=new RemnantAdvisor().Evaluate(snapshot,new());Assert.Equal(RowVerdict.AvoidRed,advice.Rows[1].Verdict);Assert.Contains("Toxic",advice.Rows[1].Text);
     }
+    [Theory] [InlineData(1080)] [InlineData(1440)] [InlineData(2160)]
+    public void DarkCoversOverTrailingAvoidNeverProduceGreen(int h)
+    {
+        using var src=Example(); var orig=Locate(src,1080);
+        using var safeBase=Example();
+        using var opulent=src.Clone(orig[4].Tiles[3].Bounds,src.PixelFormat);
+        using var avoid=src.Clone(orig[4].Tiles[1].Bounds,src.PixelFormat);
+        using(var g=Graphics.FromImage(safeBase))
+            for(var c=0;c<4;c++) g.DrawImage(c==3?avoid:opulent,orig[4].Tiles[c].Bounds);
+        var colors=new[]{Color.FromArgb(10,10,12),Color.FromArgb(15,12,8),Color.FromArgb(30,22,14),Color.FromArgb(60,45,30),Color.FromArgb(40,30,20)};
+        foreach(var color in colors)
+        {
+            foreach(var mode in new[]{"tile","wide","above","ellipse","majority"})
+            {
+                using var image=Transform(safeBase,h,0);
+                var row4=Locate(image,h)[4]; var t3=row4.Tiles[3].Bounds;
+                using(var g=Graphics.FromImage(image)) using(var br=new SolidBrush(color))
+                {
+                    if(mode=="tile") g.FillRectangle(br,t3);
+                    else if(mode=="wide") g.FillRectangle(br,t3.X-2,t3.Y-2,image.Width-t3.X+2,t3.Height+4);
+                    else if(mode=="above") g.FillRectangle(br,t3.X-4,Math.Max(0,t3.Y-t3.Height*2),t3.Width+8,t3.Height*3+4);
+                    else if(mode=="ellipse") g.FillEllipse(br,t3.X-4,t3.Y-4,t3.Width+8,t3.Height+8);
+                    else g.FillRectangle(br,t3.X-4,0,image.Width-t3.X+4,image.Height);
+                }
+                var located=Locate(image,h);
+                var row=located[4] with {RowIndex=0};
+                var advice=new RemnantAdvisor().Evaluate(new(["unmatched"],DateTimeOffset.UtcNow,RowRunes:[row]),new());
+                Assert.True(advice.Rows[0].Verdict is RowVerdict.AvoidRed or RowVerdict.CheckRunes,$"{h}/{color}/{mode}: got {advice.Rows[0].Verdict} ({advice.Rows[0].Text})");
+                Assert.Null(advice.BestPickRowIndex);
+            }
+        }
+    }
 }

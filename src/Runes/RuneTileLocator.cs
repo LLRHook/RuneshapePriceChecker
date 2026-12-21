@@ -6,12 +6,12 @@ public sealed class RuneTileLocator(RuneGlyphMatcher? matcher = null)
     private long _lastFrameHash;
     private string? _lastGeometry;
     private IReadOnlyList<RowRuneScanResult>? _cachedRows;
-    private static bool HasTileEvidence(RunePixels pixels, Rectangle b, bool partialFrame = false)
+    private static bool HasTileEvidence(RunePixels pixels, Rectangle b, double reference, bool partialFrame = false)
     {
         // A dense, cheap contrast pass avoids expensive template matching on blank
-        // slots while retaining small cursor strokes and the thin tile frame.
+        // slots while retaining small cursor strokes, dark tooltips, and the thin tile frame.
         var background = pixels.BackgroundColor(b);
-        var luminance = (background.R + background.G + background.B) / 3.0;
+        var luminance = Math.Max(reference, (background.R + background.G + background.B) / 3.0);
         var occluded = 0;
         for (var y = b.Top; y < b.Bottom; y++)
             for (var x = b.Left; x < b.Right; x++)
@@ -50,6 +50,16 @@ public sealed class RuneTileLocator(RuneGlyphMatcher? matcher = null)
         if (_cachedRows is not null && frameHash == _lastFrameHash && geometry == _lastGeometry) return _cachedRows;
         _lastFrameHash = frameHash; _lastGeometry = geometry;
         var size = Math.Max(8, (int)Math.Round(33 * u)); var rows = new List<RowRuneScanResult>();
+        var samples = new List<double>();
+        foreach (var center in rowTextCenters)
+            for (var col = 0; col < 10; col++)
+            {
+                var slot = new Rectangle((int)Math.Round((57 + col * 40.4) * u - regionOffsetX), (int)Math.Round(center - (controllerLayout ? 53 : 16.5) * u), size, size);
+                if (slot.X < 0 || slot.Y < 0 || slot.Right > pixels.Width || slot.Bottom > pixels.Height) continue;
+                var c = pixels.BackgroundColor(slot); samples.Add((c.R + c.G + c.B) / 3.0);
+            }
+        samples.Sort();
+        var reference = samples.Count == 0 ? 0 : samples[(int)((samples.Count - 1) * 0.75)] * .95;
         for (var row = 0; row < rowTextCenters.Count; row++)
         {
             var tiles = new List<RuneTileScanResult>();
@@ -63,8 +73,8 @@ public sealed class RuneTileLocator(RuneGlyphMatcher? matcher = null)
                 if (nominal.X < 0 || nominal.Y < 0 || nominal.Right > pixels.Width || nominal.Bottom > pixels.Height) break;
                 // Uniform parchment cannot contain a glyph. Dark/neutral occlusions still
                 // count as occupied even when correlation cannot identify their contents.
-                var evidence = HasTileEvidence(pixels, nominal);
-                var partialFrame = !evidence && size < 33 && HasTileEvidence(pixels, nominal, true);
+                var evidence = HasTileEvidence(pixels, nominal, reference);
+                var partialFrame = !evidence && size < 33 && HasTileEvidence(pixels, nominal, reference, true);
                 var nominalMatch = !evidence ? _matcher.Match(pixels, nominal) : null;
                 if (!evidence && !partialFrame && nominalMatch?.Kind != RuneMatchKind.Recognized)
                 {
