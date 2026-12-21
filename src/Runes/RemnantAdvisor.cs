@@ -134,8 +134,8 @@ public sealed class RemnantAdvisor(RuneCatalog? catalog = null, ILogger<RemnantA
         var bestCarry = runnable.Where(a => a.Verdict is RowVerdict.CarryS or RowVerdict.HasCarryS)
             .OrderBy(a => a.Verdict == RowVerdict.CarryS ? 0 : 1)
             .ThenBy(a => a.CarryRank ?? int.MaxValue)
-            .ThenBy(SoftPenalty)
             .ThenByDescending(ChaosOf)
+            .ThenBy(SoftPenalty)
             .ThenBy(a => a.RowIndex).FirstOrDefault();
         var bestDrop = runnable.Where(IsWorthRunningDrop)
             .OrderByDescending(ChaosOf)

@@ -191,4 +191,25 @@ public class RuneRecognitionRealImageTests(ITestOutputHelper output)
         Assert.Equal(RowVerdict.CarefulAmber, advice.Rows[4].Verdict);
         Assert.Equal(RemnantAction.RerollLiquidVerisium, advice.Action);
     }
+    [Fact]
+    public void Real1440pThreeDivineTallRowPicksThreeDivineOverTwoDivine()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root != null && !File.Exists(Path.Combine(root.FullName, "RuneshapePriceChecker.csproj"))) root = root.Parent;
+        var path = Path.Combine(root!.FullName, "tests", "fixtures", "real-3div-1440p.png");
+        using var image = new Bitmap(path);
+        var rowCenters = new[] { 181, 236, 299 };
+        var rewards = new[] { "3x Divine Orb", "2x Divine Orb", "1x Divine Orb" };
+        var located = new RuneTileLocator().Locate(image, rowCenters, 1440, 0);
+        var rows = new RuneBorderClassifier().Classify(image, located);
+        var prices = new Dictionary<int, decimal> { [0] = 78m, [1] = 52m, [2] = 26m };
+        var opts = new AdvisorOptions { AllowOneTimeSoftAvoid = true, HardAvoidRunes = "Bloodletting", MinKeepDropChaos = 2m };
+        var advice = new RemnantAdvisor().Evaluate(new LeagueWindowSnapshot(rewards, DateTimeOffset.UtcNow, RowRunes: rows), opts, prices, divineChaosValue: 26m);
+        Assert.Equal([6, 5, 4], rows.Select(r => r.Tiles.Count));
+        Assert.All(rows.SelectMany(r => r.Tiles), t => Assert.Equal(RuneMatchKind.Recognized, t.MatchKind));
+        Assert.Equal(RemnantAction.RunBest, advice.Action);
+        Assert.Equal(0, advice.BestPickRowIndex);
+        Assert.Contains("3x Divine Orb", advice.ActionBanner);
+        Assert.Contains("1x Celestial", advice.ActionBanner);
+    }
 }
