@@ -28,9 +28,14 @@ public sealed class RuneCatalog
         return JsonSerializer.Deserialize<T>(stream, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
     }
     public RuneDefinition? Find(string name) => _names.GetValueOrDefault(name);
-    public RuneRecipe? FindRecipe(string rewardName, int quantity) => _recipes.GetValueOrDefault((rewardName.Trim().ToUpperInvariant(), quantity));
+    public RuneRecipe? FindRecipe(string rewardName, int quantity)
+    {
+        ArgumentNullException.ThrowIfNull(rewardName);
+        return _recipes.GetValueOrDefault((rewardName.Trim().ToUpperInvariant(), quantity));
+    }
     public IReadOnlyDictionary<string, RuneTier> ResolveTiers(AdvisorOptions options)
     {
+        ArgumentNullException.ThrowIfNull(options);
         var tiers = Runes.ToDictionary(r => r.DisplayName, _ => RuneTier.Fine, StringComparer.OrdinalIgnoreCase);
         foreach (var name in "Opulent,Power,Death,Bond,Oath,Soul,Time".Split(',')) tiers[name] = RuneTier.CarryS;
         foreach (var name in "Bloodletting,Toxic,Cyclonic,Electrocuting,Volcanic,Celestial".Split(',')) tiers[name] = RuneTier.Avoid;
@@ -40,6 +45,10 @@ public sealed class RuneCatalog
                 if (_names.ContainsKey(name) && Enum.TryParse<RuneTier>(value, true, out var tier) && Enum.IsDefined(tier)) tiers[name] = tier;
         return tiers;
     }
-    public IReadOnlyList<string> ResolvePriority(AdvisorOptions options) => (options.CarryPriority ?? "Opulent,Power,Death,Bond,Oath,Soul,Time")
+    public IReadOnlyList<string> ResolvePriority(AdvisorOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return (options.CarryPriority ?? "Opulent,Power,Death,Bond,Oath,Soul,Time")
         .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Where(_names.ContainsKey).Select(n => _names[n].DisplayName).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+    }
 }

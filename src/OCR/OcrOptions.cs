@@ -1,4 +1,4 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 
 namespace RuneshapePriceChecker.OCR;
 
@@ -61,6 +61,7 @@ public sealed class OcrOptions
 
 public sealed class DebugOverlayElements
 {
+    public bool RuneTiles { get; set; } = true;
     public bool CaptureFrame { get; set; } = true;
     public bool CropBounds { get; set; } = true;
     public bool DetectedRows { get; set; } = true;

@@ -1,3 +1,5 @@
+using RuneshapePriceChecker.Runes;
+using RuneshapePriceChecker.Configuration;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -412,6 +414,7 @@ public sealed partial class DashboardWindow : Window
         RedThresholdBox.Text = _vm.RedThreshold.ToString(CultureInfo.InvariantCulture);
         OrangeThresholdBox.Text = _vm.OrangeThreshold.ToString(CultureInfo.InvariantCulture);
         GreenThresholdBox.Text = _vm.GreenThreshold.ToString(CultureInfo.InvariantCulture);
+        RefreshAdvisorUi();
         DebugOverlayCheck.IsChecked = _vm.DebugOverlay;
         foreach (var checkbox in DebugOverlayElementsPanel.Children.OfType<CheckBox>())
             if (checkbox.Tag is string key && _vm.DebugOverlayElements.TryGetValue(key, out var enabled))
@@ -472,6 +475,8 @@ public sealed partial class DashboardWindow : Window
         _ = decimal.TryParse(RedThresholdBox.Text, NumberStyles.Any, CultureInfo.InvariantCulture, out var red); _vm.RedThreshold = red;
         _ = decimal.TryParse(OrangeThresholdBox.Text, NumberStyles.Any, CultureInfo.InvariantCulture, out var orange); _vm.OrangeThreshold = orange;
         _ = decimal.TryParse(GreenThresholdBox.Text, NumberStyles.Any, CultureInfo.InvariantCulture, out var green); _vm.GreenThreshold = green;
+        foreach (var checkbox in AdvisorTogglesPanel.Children.OfType<CheckBox>())
+            if (checkbox.Tag is string key) typeof(AdvisorOptions).GetProperty(key)?.SetValue(_vm.Advisor, checkbox.IsChecked == true);
         _vm.DebugOverlay = DebugOverlayCheck.IsChecked == true;
         foreach (var checkbox in DebugOverlayElementsPanel.Children.OfType<CheckBox>())
             if (checkbox.Tag is string key) _vm.DebugOverlayElements[key] = checkbox.IsChecked == true;
@@ -2256,6 +2261,59 @@ public sealed partial class DashboardWindow : Window
             OcrBackendWarning.ToolTip = "Tesseract is significantly slower and uses more CPU than Windows OCR. Switch back unless you have issues with Windows OCR.";
     }
 
+    private void RefreshAdvisorUi()
+    {
+        var wasLoading = _loading; _loading = true;
+        try
+        {
+            foreach (var checkbox in AdvisorTogglesPanel.Children.OfType<CheckBox>())
+                if (checkbox.Tag is string key) checkbox.IsChecked = (bool?)typeof(AdvisorOptions).GetProperty(key)?.GetValue(_vm.Advisor);
+            RefreshAdvisorPriority();
+            AdvisorTierPanel.Children.Clear();
+            var tiers = RuneCatalog.Default.ResolveTiers(_vm.Advisor);
+            foreach (var rune in RuneCatalog.Default.Runes)
+            {
+                var grid = new Grid { Margin = new Thickness(0, 3, 0, 3) };
+                grid.ColumnDefinitions.Add(new ColumnDefinition());
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100) });
+                var text = new StackPanel();
+                text.Children.Add(new TextBlock { Text = rune.DisplayName, Foreground = Brushes.White });
+                text.Children.Add(new TextBlock { Text = rune.EffectSummary, Foreground = Brushes.LightGray, FontSize = 11, TextWrapping = TextWrapping.Wrap });
+                grid.Children.Add(text);
+                var combo = new ComboBox { ItemsSource = Enum.GetValues<RuneTier>(), SelectedItem = tiers[rune.DisplayName], VerticalAlignment = VerticalAlignment.Center };
+                Grid.SetColumn(combo, 1); grid.Children.Add(combo);
+                combo.SelectionChanged += (_, _) =>
+                {
+                    if (_loading || combo.SelectedItem is not RuneTier tier) return;
+                    _vm.SetRuneTier(rune.DisplayName, tier); RefreshAdvisorPriority(); QueueAutoSave();
+                };
+                AdvisorTierPanel.Children.Add(grid);
+            }
+        }
+        finally { _loading = wasLoading; }
+    }
+    private void RefreshAdvisorPriority()
+    {
+        AdvisorPriorityPanel.Children.Clear();
+        var priority = _vm.CarryPriority;
+        for (var i = 0; i < priority.Count; i++)
+        {
+            var name = priority[i];
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            row.Children.Add(new TextBlock { Text = $"#{i + 1} {name}", Width = 160, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center });
+            foreach (var direction in new[] { -1, 1 })
+            {
+                var button = new Button { Content = direction < 0 ? "Up" : "Down", IsEnabled = direction < 0 ? i > 0 : i < priority.Count - 1, Margin = new Thickness(3) };
+                button.Click += (_, _) => { _vm.MoveCarryRune(name, direction); RefreshAdvisorPriority(); QueueAutoSave(); };
+                row.Children.Add(button);
+            }
+            AdvisorPriorityPanel.Children.Add(row);
+        }
+    }
+    private void ResetAdvisor_Click(object sender, RoutedEventArgs e)
+    {
+        _vm.ResetAdvisorPreset(); RefreshAdvisorUi(); QueueAutoSave();
+    }
     private void AutoSetting_Changed(object sender, RoutedEventArgs e)
     {
         if (_loading) return;

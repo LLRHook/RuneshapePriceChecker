@@ -11,7 +11,27 @@ public sealed class SettingsController(
 {
     private const string SettingsFileName = "appsettings.json";
     private FileSystemWatcher? _watcher;
-    private DateTime _lastReloadUtc = DateTime.MinValue;
+    private readonly object _reloadSync = new();
+    private System.Threading.Timer? _reloadTimer;
+    private bool _disposed;
+
+    internal void ScheduleReload()
+    {
+        lock (_reloadSync)
+        {
+            if (_disposed) return;
+            _reloadTimer ??= new System.Threading.Timer(_ =>
+            {
+                lock (_reloadSync)
+                {
+                    if (_disposed) return;
+                    try { RefreshConfiguration(); }
+                    catch (Exception ex) { logger.LogError(ex, "Failed to reload settings"); }
+                }
+            });
+            _reloadTimer.Change(500, Timeout.Infinite);
+        }
+    }
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -23,23 +43,13 @@ public sealed class SettingsController(
             var dir = Path.GetDirectoryName(settingsPath)!;
             _watcher = new FileSystemWatcher(dir, SettingsFileName)
             {
-                NotifyFilter = NotifyFilters.LastWrite,
+                NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName,
                 EnableRaisingEvents = true
             };
 
-            // Debounce: OS often fires multiple Changed events per save.
-            // Ignore events within 500ms of the last reload so the first
-            // real edit is never skipped (unlike the old _ignoreNextChange
-            // approach which discarded the first event entirely).
-            _watcher.Changed += (_, _) =>
-            {
-                var now = DateTime.UtcNow;
-                if ((now - _lastReloadUtc).TotalMilliseconds < 500)
-                    return;
-                _lastReloadUtc = now;
-                try { RefreshConfiguration(); }
-                catch (Exception ex) { logger.LogError(ex, "Failed to reload settings: {Context}", ErrorContext.FromException(ex)); }
-            };
+            _watcher.Changed += (_, _) => ScheduleReload();
+            _watcher.Created += (_, _) => ScheduleReload();
+            _watcher.Renamed += (_, _) => ScheduleReload();
         }
         else
         {
@@ -85,6 +95,7 @@ public sealed class SettingsController(
     public override void Dispose()
     {
         _watcher?.Dispose();
+        lock (_reloadSync) { _disposed = true; _reloadTimer?.Dispose(); }
         base.Dispose();
     }
 

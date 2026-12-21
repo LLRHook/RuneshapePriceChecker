@@ -1,4 +1,5 @@
-﻿using System.Text;
+using RuneshapePriceChecker.Runes;
+using System.Text;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -326,7 +327,7 @@ public sealed class DebugOverlayService(
         }
     }
 
-    public void SetDebugText(IReadOnlyList<string> lines, IReadOnlyList<int>? rowYPositions = null, bool interfaceDetected = true, string? statusLine = null, Rectangle? cropBounds = null, IReadOnlyList<Rectangle>? retryRegions = null, IReadOnlyList<string>? translatedLines = null, IReadOnlyList<Rectangle>? rejectedRegions = null)
+    public void SetDebugText(IReadOnlyList<string> lines, IReadOnlyList<int>? rowYPositions = null, bool interfaceDetected = true, string? statusLine = null, Rectangle? cropBounds = null, IReadOnlyList<Rectangle>? retryRegions = null, IReadOnlyList<string>? translatedLines = null, IReadOnlyList<Rectangle>? rejectedRegions = null, IReadOnlyList<RowRuneScanResult>? rowRunes = null)
     {
         if (_setupInProgress) return;
 
@@ -357,6 +358,7 @@ public sealed class DebugOverlayService(
         }
 
         _frameDirty = true;
+        overlay.SetRuneTiles(rowRunes ?? []);
         overlay.SetStatusLine(statusLine);
         overlay.SetDebugLines(lines, rowYPositions);
         if (translatedLines is not null)
@@ -367,6 +369,23 @@ public sealed class DebugOverlayService(
 
     }
 
+    internal sealed record RuneDebugEntry(Rectangle Bounds, Color Color, string Label);
+    internal static IReadOnlyList<RuneDebugEntry> BuildRuneDebugEntries(IReadOnlyList<RowRuneScanResult> rows, bool enabled)
+    {
+        if (!enabled) return [];
+        return rows.SelectMany(row => row.Tiles).Select(tile =>
+        {
+            var bounds = tile.Bounds; bounds.Inflate(2, 2);
+            var color = tile.MatchKind != RuneMatchKind.Recognized ? Color.Red : tile.BorderKind switch
+            {
+                RuneBorderKind.BlueInscribed => Color.Cyan,
+                RuneBorderKind.GoldCarry => Color.Gold,
+                _ => Color.DimGray
+            };
+            var label = tile.RuneName is { } name ? RuneCatalog.Default.Find(name)?.ShortLabel ?? name : "?";
+            return new RuneDebugEntry(bounds, color, FormattableString.Invariant($"{label} {tile.Score:0.00} RB={tile.RedMinusBlue} M={tile.MaxChannel}"));
+        }).ToArray();
+    }
     private sealed class BoundsOverlayForm : OverlayFormBase
     {
         protected override bool ClickThrough => true;
@@ -390,6 +409,8 @@ public sealed class DebugOverlayService(
         private IReadOnlyList<Rectangle> _rejectedRegions = [];
         private bool _showDebugOverlay;
         private DebugOverlayElements _elements = new();
+        private IReadOnlyList<RowRuneScanResult> _runeRows = [];
+        public void SetRuneTiles(IReadOnlyList<RowRuneScanResult> rows) => _runeRows = rows;
         private string? _statusLine;
         private Rectangle? _cropBounds;
         private Font _statusFont = new("Segoe UI", BaseFontSizePx, FontStyle.Bold, GraphicsUnit.Pixel);
@@ -411,10 +432,9 @@ public sealed class DebugOverlayService(
             e.Graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
             e.Graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
 
-            var showText = _showDebugOverlay && (_elements.OcrText || _elements.TranslatedText);
-            var debugWidth = showText ? _textPanelWidth + BgPadding : 0;
+            var showText = _showDebugOverlay && (_elements.OcrText || _elements.TranslatedText || _elements.RuneTiles);
             var debugGap = showText ? _debugGap : 0;
-            var boxWidth = Width - debugWidth - debugGap;
+            var boxWidth = _frame.Width;
             var debugX = boxWidth + debugGap;
 
             if (!_showDebugOverlay)
@@ -423,6 +443,23 @@ public sealed class DebugOverlayService(
             if (_elements.CaptureFrame)
                 e.Graphics.DrawRectangle(BoxPen, 0, 1, boxWidth - 1, _frame.Height - 1);
 
+            foreach (var tile in BuildRuneDebugEntries(_runeRows, _elements.RuneTiles))
+            {
+                using var pen = new Pen(tile.Color, 1);
+                e.Graphics.DrawRectangle(pen, tile.Bounds);
+                // Labels stay in the right-side strip, away from every sampled tile.
+            }
+            if (_elements.RuneTiles)
+            {
+                using var metricsFont = new Font("Segoe UI", Math.Max(9, 11 * _scaleFactor), FontStyle.Bold, GraphicsUnit.Pixel);
+                foreach (var row in _runeRows)
+                {
+                    var tiles = BuildRuneDebugEntries([row], true);
+                    var labelY = tiles.Count > 0 ? tiles[0].Bounds.Y : 0;
+                    for (var i = 0; i < tiles.Count; i++)
+                        TextRenderer.DrawText(e.Graphics, tiles[i].Label, metricsFont, new Point(debugX + (_elements.OcrText || _elements.TranslatedText ? _textPanelWidth + BgPadding : 0), labelY + i * metricsFont.Height), tiles[i].Color, Color.Black, TextFormatFlags.NoPadding);
+                }
+            }
             // Content-aware crop region (green dashed)
             if (_elements.CropBounds && _cropBounds is { } crop && crop.Width > 0 && crop.Height > 0) e.Graphics.DrawRectangle(CropPen, crop.X, crop.Y, crop.Width - 1, crop.Height - 1);
             // Per-line retry regions (purple dashed boxes)
@@ -574,7 +611,9 @@ public sealed class DebugOverlayService(
             _showDebugOverlay = true;
             _elements = elements;
             _textPanelWidth = panelWidth;
-            var extraWidth = elements.OcrText || elements.TranslatedText ? _textPanelWidth + BgPadding + _debugGap : 0;
+            var extraWidth = (elements.OcrText || elements.TranslatedText ? _textPanelWidth + BgPadding : 0)
+                + (elements.RuneTiles ? (int)Math.Round(300 * scaleFactor) : 0)
+                + (elements.OcrText || elements.TranslatedText || elements.RuneTiles ? _debugGap : 0);
             var statusHeight = elements.CaptureStatus && _statusLine is not null ? (int)Math.Round(30 * scaleFactor) : 0;
             var fullFrame = new Rectangle(
                 frame.X,

@@ -15,6 +15,7 @@ $testArguments = @(
     "test",
     (Join-Path $repoRoot "tests\Tests.csproj"),
     "-c", $Configuration,
+    "-p:GITHUB_ACTIONS=true",
     "--nologo",
     "--verbosity", "minimal",
     "-m:1",

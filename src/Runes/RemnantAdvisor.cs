@@ -15,6 +15,8 @@ public sealed class RemnantAdvisor(RuneCatalog? catalog = null, ILogger<RemnantA
     private readonly RuneCatalog _catalog = catalog ?? RuneCatalog.Default;
     public RemnantAdvice Evaluate(LeagueWindowSnapshot snapshot, AdvisorOptions options, IReadOnlyDictionary<int, decimal>? chaosPrices = null)
     {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        ArgumentNullException.ThrowIfNull(options);
         if (!options.Enabled) return new([], null, null);
         var tiers = _catalog.ResolveTiers(options); var priority = _catalog.ResolvePriority(options);
         int Rank(string name) { for (var i = 0; i < priority.Count; i++) if (priority[i].Equals(name, StringComparison.OrdinalIgnoreCase)) return i + 1; return int.MaxValue; }
@@ -53,6 +55,7 @@ public sealed class RemnantAdvisor(RuneCatalog? catalog = null, ILogger<RemnantA
             var carriedS = carried.Where(n => Tier(n) == RuneTier.CarryS).OrderBy(Rank).ToArray();
             RowVerdict verdict; string text;
             if (avoid.Length > 0) { verdict = RowVerdict.AvoidRed; text = "DO NOT RUN: " + string.Join(", ", avoid); if (carried.Any(n => Tier(n) == RuneTier.Avoid)) text += " (CARRIES " + string.Join(", ", carried.Where(n => Tier(n) == RuneTier.Avoid)) + ")"; }
+            else if (!complete) { verdict = RowVerdict.CheckRunes; text = "CHECK RUNES" + (s.Length > 0 ? " (S: " + string.Join(", ", s) + ")" : ""); }
             else if (carriedS.Length > 0) { verdict = RowVerdict.CarryS; text = $"CARRY {carriedS[0]} #{Rank(carriedS[0])}"; }
             else if (carried.Any(n => Tier(n) == RuneTier.Careful)) { verdict = RowVerdict.CarefulAmber; text = "CARRIES " + string.Join(", ", carried.Where(n => Tier(n) == RuneTier.Careful)); }
             else if (s.Length > 0) { verdict = RowVerdict.HasCarryS; text = "S: " + string.Join(", ", s) + (scan.GoldConfidence == GoldDetectionConfidence.Uncertain || !options.ExperimentalGoldBorderDetection ? " (carry ?)" : ""); }

@@ -27,6 +27,15 @@ public class RemnantAdvisorRulesTests
     [Fact]
     public void UnknownIsNeverSafeOrBestPick()
     { var result = Evaluate(Row(0, ["Fire", null]), Row(1, ["Opulent", null])); Assert.Equal(RowVerdict.CheckRunes, result.Rows[0].Verdict); Assert.False(result.Rows[1].FullyRead); Assert.Null(result.BestPickRowIndex); }
+    [Theory]
+    [InlineData(-1)] [InlineData(0)]
+    public void UnknownBesideSAlwaysRequiresCheckEvenWithConfirmedCarry(int gold)
+    {
+        var result = Evaluate(Row(0, ["Opulent", null], gold));
+        Assert.Equal(RowVerdict.CheckRunes, result.Rows[0].Verdict);
+        Assert.Equal("CHECK RUNES (S: Opulent)", result.Rows[0].Text);
+        Assert.Null(result.BestPickRowIndex);
+    }
     [Fact]
     public void PriorityBeatsPricesAndDuplicateNamesUseRowIndex()
     {

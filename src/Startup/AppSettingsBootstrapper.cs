@@ -60,6 +60,7 @@ public static class AppSettingsBootstrapper
             "CaptureStatus": true,
             "OcrText": true,
             "TranslatedText": true,
+            "RuneTiles": true,
             "BannerOutline": true
         },
         "HideDebugOverlayWhenInterfaceNotDetected": false,

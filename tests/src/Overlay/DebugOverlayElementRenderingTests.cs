@@ -29,6 +29,7 @@ public sealed class DebugOverlayElementRenderingTests
     }
 
     [Theory]
+    [InlineData(nameof(DebugOverlayElements.RuneTiles))]
     [InlineData(nameof(DebugOverlayElements.CaptureFrame))]
     [InlineData(nameof(DebugOverlayElements.CropBounds))]
     [InlineData(nameof(DebugOverlayElements.DetectedRows))]
@@ -56,6 +57,7 @@ public sealed class DebugOverlayElementRenderingTests
                 SetField(form, "_debugTranslatedLines", new[] { "Translated text" });
                 SetField(form, "_debugRowY", new[] { 50 });
                 SetField(form, "_statusLine", "Desktop capture");
+                SetField(form, "_runeRows", new RuneshapePriceChecker.Runes.RowRuneScanResult[] { new(0, [new(new(50,30,33,33), "Opulent", .9f, .1f, RuneshapePriceChecker.Runes.RuneMatchKind.Recognized)]) });
                 var elements = new DebugOverlayElements();
                 SetField(form, "_elements", elements);
                 var before = Render(form);

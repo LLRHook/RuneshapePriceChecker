@@ -1,3 +1,4 @@
+using RuneshapePriceChecker.Runes;
 using RuneshapePriceChecker.App.Dashboard;
 using RuneshapePriceChecker.Configuration;
 using RuneshapePriceChecker.Contracts;
@@ -264,6 +265,7 @@ public sealed class LeaguePricingWorker(
                 }
 
                 var prices = new Dictionary<string, PriceQuote?>(StringComparer.OrdinalIgnoreCase);
+                var chaosPricesByRowIndex = new Dictionary<int, decimal>();
                 var parsedItems = new (string ItemName, int Quantity, int Level)[snapshot.ItemNames.Count];
 
                 if (pricingCache.IsReady)
@@ -279,6 +281,7 @@ public sealed class LeaguePricingWorker(
                         var englishName = translator?.ToEnglish(normalizedItemName) ?? normalizedItemName;
                         var priceName = level > 0 ? $"{englishName} (Level {level})" : englishName;
                         var quote = pricingCache.TryGetPriceQuote(priceName, quantity);
+                        if (quote is not null) chaosPricesByRowIndex[i] = quote.RepresentativeChaosValue;
 
                         if (quote is null && (IsRareUniqueItem(normalizedItemName) || IsRareUniqueItem(englishName)))
                         {
@@ -396,11 +399,13 @@ public sealed class LeaguePricingWorker(
                     }
                 }
 
-                debugOverlay.SetDebugText(snapshot.ItemNames, snapshot.RowYPositions, snapshot.InterfaceDetected, statusLine: snapshot.CaptureMethod, cropBounds: snapshot.CropBounds, retryRegions: snapshot.RetryRegions, translatedLines: translatedLines, rejectedRegions: snapshot.RejectedRegions);
+                debugOverlay.SetDebugText(snapshot.ItemNames, snapshot.RowYPositions, snapshot.InterfaceDetected, statusLine: snapshot.CaptureMethod, cropBounds: snapshot.CropBounds, retryRegions: snapshot.RetryRegions, translatedLines: translatedLines, rejectedRegions: snapshot.RejectedRegions, rowRunes: snapshot.RowRunes);
                 if (dashboard.Metrics is { } m)
                     m.DebugOverlayActive = ocrOptions.CurrentValue.DebugOverlay;
                 logger.LogTrace("Worker: calling Render");
-                if (!overlayRenderer.TryRender(snapshot, prices))
+                var displayOptions = advisorOptions?.CurrentValue ?? new AdvisorOptions();
+                var advice = new RemnantAdvisor().Evaluate(snapshot, displayOptions, chaosPricesByRowIndex);
+                if (!overlayRenderer.TryRender(snapshot, prices, advice, displayOptions))
                     continue;
                 _lastSnapshotHash = snapshotHash;
                 _lastRenderedRegion = renderedRegion;

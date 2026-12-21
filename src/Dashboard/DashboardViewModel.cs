@@ -1,3 +1,5 @@
+using RuneshapePriceChecker.Configuration;
+using RuneshapePriceChecker.Runes;
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
@@ -12,6 +14,29 @@ namespace RuneshapePriceChecker.App.Dashboard;
 public sealed class DashboardViewModel(string configPath)
 {
     private readonly string _configPath = configPath;
+
+    public AdvisorOptions Advisor { get; private set; } = new();
+    public IReadOnlyList<string> CarryPriority => RuneCatalog.Default.ResolvePriority(Advisor);
+    public void SetRuneTier(string name, RuneTier tier)
+    {
+        if (RuneCatalog.Default.Find(name) is null) throw new ArgumentException("Unknown rune", nameof(name));
+        Advisor.RuneTiers ??= new(StringComparer.OrdinalIgnoreCase);
+        Advisor.RuneTiers[name] = tier.ToString();
+        var tiers = RuneCatalog.Default.ResolveTiers(Advisor);
+        var priority = CarryPriority.Where(n => tiers[n] == RuneTier.CarryS).ToList();
+        foreach (var rune in RuneCatalog.Default.Runes)
+            if (tiers[rune.DisplayName] == RuneTier.CarryS && !priority.Contains(rune.DisplayName)) priority.Add(rune.DisplayName);
+        Advisor.CarryPriority = string.Join(",", priority);
+    }
+    public void MoveCarryRune(string name, int direction)
+    {
+        var priority = CarryPriority.ToList();
+        var index = priority.IndexOf(name); var target = index + direction;
+        if (index < 0 || target < 0 || target >= priority.Count) return;
+        (priority[index], priority[target]) = (priority[target], priority[index]);
+        Advisor.CarryPriority = string.Join(",", priority);
+    }
+    public void ResetAdvisorPreset() => Advisor = new AdvisorOptions();
 
     public ObservableCollection<LogEntryViewModel> LogEntries { get; } = [];
 
@@ -39,6 +64,7 @@ public sealed class DashboardViewModel(string configPath)
         ["CaptureStatus"] = true,
         ["OcrText"] = true,
         ["TranslatedText"] = true,
+        ["RuneTiles"] = true,
         ["BannerOutline"] = true
     };
     public bool HideDebugOverlayWhenInterfaceNotDetected { get; set; }
@@ -47,14 +73,14 @@ public sealed class DashboardViewModel(string configPath)
     public bool Banner { get; set; } = true;
     public string OcrLanguage { get; set; } = "eng";
     public string OcrBackend { get; set; } = "windows";
-    public bool AutoUpdate { get; set; } = false;
+    public bool AutoUpdate { get; set; }
     public bool BringToForeground { get; set; } = true;
     public bool AlwaysOnTop { get; set; }
     public bool RememberDebugPanel { get; set; }
     public bool CloseWithPoE2 { get; set; }
     public bool OpenWithPoE2 { get; set; }
     public bool AutoRestartOnCrash { get; set; }
-    public bool SendAutomaticCrashReports { get; set; } = false;
+    public bool SendAutomaticCrashReports { get; set; }
     public string CaptureMode { get; set; } = "printwindow";
     public int ScanIntervalMs { get; set; } = 100;
     public bool OverlayScaleAuto { get; set; } = true;
@@ -114,6 +140,8 @@ public sealed class DashboardViewModel(string configPath)
             var json = File.ReadAllText(_configPath, Encoding.UTF8);
             var root = JsonNode.Parse(json);
             if (root is null) return;
+
+            Advisor = root["Advisor"]?.Deserialize<AdvisorOptions>() ?? new AdvisorOptions();
 
             if (root["App"] is JsonNode app)
             {
@@ -278,6 +306,7 @@ public sealed class DashboardViewModel(string configPath)
             if (rootObj["Update"] is JsonObject update)
                 update["AutoUpdate"] = AutoUpdate;
 
+            rootObj["Advisor"] = JsonSerializer.SerializeToNode(Advisor);
             var jsonResult = rootObj.ToJsonString(new() { WriteIndented = true });
             File.WriteAllText(_configPath, jsonResult + Environment.NewLine, Encoding.UTF8);
             return null;

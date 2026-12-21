@@ -19,6 +19,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Configuration\AdvisorOptions.cs" Link="Configuration\AdvisorOptions.cs" />
+    <Compile Include="..\Runes\RuneCatalog.cs" Link="Runes\RuneCatalog.cs" />
+    <EmbeddedResource Include="..\Runes\Data\*.json" />
+    <EmbeddedResource Include="..\..\img\example.png" LogicalName="RuneshapePriceChecker.img.example.png" />
     <Compile Include="..\Startup\ForkInfo.cs" Link="Startup\ForkInfo.cs" />
     <Resource Include="..\..\img\rune.ico" Link="rune.ico" />
   </ItemGroup>
