@@ -15,6 +15,11 @@ public static class AppSettingsBootstrapper
       "ShowBestPick": true,
       "ShowRemnantBanner": true,
       "ExperimentalGoldBorderDetection": true,
+      "AllowOneTimeSoftAvoid": true,
+      "MinimalBestOnly": true,
+      "HardAvoidRunes": "Bloodletting",
+      "MinKeepDropChaos": 2,
+      "SoftAvoidPenaltyDivines": 0.5,
       "RuneTiers": null,
       "CarryPriority": "Opulent,Power,Death,Bond,Oath,Soul,Time"
     },
@@ -36,13 +41,13 @@ public static class AppSettingsBootstrapper
         "TestMode": false
     },
     "Pricing": {
-        "PricingSource": "poe2scout",
-        "League": "Runes of Aldur",
+        "PricingSource": "poe.ninja",
+        "League": "Conquerors of Wraeclast",
         "AutoPriceThresholds": true,
         "RedThreshold": 0.5,
         "OrangeThreshold": 1.0,
         "GreenThreshold": 5.0,
-        "DisplayCurrency": "exalt",
+        "DisplayCurrency": "chaos",
         "TradeVolumeWarning": true,
         "TradeVolumeMatchColor": true,
         "TradeVolumeBanner": true

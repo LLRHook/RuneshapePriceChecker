@@ -1,19 +1,42 @@
-# RuneshapePriceChecker
+# RuneshapePriceChecker — Grand Expedition Autopilot
 
-RuneshapePriceChecker is a Path of Exile 2 pricing overlay for the Runes of Aldur league mechanic.
+A fast, lightweight Path of Exile 2 overlay for **Runeshape Remnants & Grand Expedition** (forked from [Barragek0/RuneshapePriceChecker](https://github.com/Barragek0/RuneshapePriceChecker)).
 
-It reads item rows from the runeshape panel with OCR (Optical Character Recognition), looks up prices from poe2scout or poe.ninja, and renders color-coded values next to each row.
+Open any Remnant and it instantly reads every **rune glyph**, **gold carry-forward Power Rune slot**, **blue inscribed rune**, and **live `poe.ninja` Chaos price** — then highlights the single best row to click, or tells you to **Reroll with Liquid Verisium** or **Skip**.
+
+## What's New in This Fork
+
+- **Zero-thinking Grand Expedition Autopilot (Minimal Mode):**
+  - **Green/Gold `◀ PICK` highlight bar** directly beside the single winning row — no cluttered badges on the other rows.
+  - **Purple `REROLL (Liquid Verisium)` banner** when a Remnant is garbage (`<= 2c` and no S-tier carry).
+  - **Automatic Reroll Detection:** Apply Liquid Verisium and click the Remnant again — it reads the new roll and tells you either **`◀ REROLLED PICK`** or red **`IGNORE / SKIP REMNANT`**.
+- **Smart Decision Logic (fully customizable in Settings, no JSON needed):**
+  - **Prioritizes carrying S-tier Power Runes first** (`Opulent > Power > Death > Bond > Oath > Soul > Time`), tie-breaking by live Chaos value.
+  - **2 Chaos keep floor** when there's no S-tier carry (drops `> 2c` are highlighted to run instead of wasting Liquid Verisium).
+  - **Hard-Brick vs 1x Soft-Avoid (`0.5 Div` tax):** Never runs **Bloodletting** (or carries any Avoid rune in a gold slot). Tolerates 1x non-carried soft-avoid (`Volcanic`, `Celestial`, etc.) for S-tier carries or drops, applying a **`0.5 Div` tax** so clean rows win if within `0.5d` while never giving up `> 0.5d` (e.g. `3d` vs `2d`) to dodge a one-time mod.
+- **Live `poe.ninja` Chaos Pricing:** Uses `poe.ninja` in Chaos out of the box (plus a low-volume guard against stale `poe2scout` price-fixes).
+- **10x+ Faster Open / Close:** Instant 1-frame hide when closing a Remnant, SIMD glyph correlation, parallel row scanning, and parallel direct-buffer Windows OCR (~25 ms scan).
+
+## 3-Step Quick Start
+
+1. **Download** `RuneshapePriceChecker.zip` from [Releases](https://github.com/LLRHook/RuneshapePriceChecker/releases/) and extract it anywhere.
+2. **Run `RuneshapePriceChecker.exe`** (it comes pre-configured with Autopilot Mode, `poe.ninja` Chaos pricing, and fast desktop capture).
+3. **Play PoE2 in Borderless Windowed** (UI Brightness `>= 0.0`) and click any Remnant:
+   - **Green/Gold `◀ PICK`** -> click that row.
+   - **Purple `REROLL (Liquid Verisium)`** -> hit it with Liquid Verisium and click again.
+   - **Red `IGNORE / SKIP REMNANT`** -> walk past it.
+
+> Want to tweak your `Never-run runes`, `Min drop (Chaos)`, `Soft-avoid tax (Divines)`, S-tier order, or switch to **Full Row Badges**? Click the gear icon (⚙) in the app — everything saves live with one click.
 
 ## Requirements
 
-- Windows 7 or later (Windows 10 build 1809+ recommended for Windows OCR)
-- Your in-game **UI Brightness** setting under **Graphics** must be above `-0.8` (ideally `0.0` or higher). Lower values may cause incorrect item matching or prevent text detection entirely.
-- **Borderless Windowed** or **Windowed** display mode — exclusive fullscreen blocks screen capture. The tool warns you if it detects fullscreen.
+- Windows 10 (build 1809+) or Windows 11 (uses built-in Windows OCR)
+- In-game **UI Brightness** (`Graphics`) at `0.0` or higher (must be above `-0.8`)
+- **Borderless Windowed** or **Windowed** display mode (exclusive fullscreen blocks capture)
 
 ## Download
-The latest version can be downloaded here: https://github.com/LLRHook/RuneshapePriceChecker/releases/
-- If you want the portable version, download `RuneshapePriceChecker.zip` and extract it to any folder, then run the .exe.
-- If you'd rather use an installer, download `RuneshapePriceChecker-Installer.exe` and run it.
+The latest build is here: https://github.com/LLRHook/RuneshapePriceChecker/releases/
+- Download `RuneshapePriceChecker.zip`, extract to any folder, and run `RuneshapePriceChecker.exe`.
 
 ## How it Looks
 

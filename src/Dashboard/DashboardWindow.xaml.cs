@@ -475,8 +475,13 @@ public sealed partial class DashboardWindow : Window
         _ = decimal.TryParse(RedThresholdBox.Text, NumberStyles.Any, CultureInfo.InvariantCulture, out var red); _vm.RedThreshold = red;
         _ = decimal.TryParse(OrangeThresholdBox.Text, NumberStyles.Any, CultureInfo.InvariantCulture, out var orange); _vm.OrangeThreshold = orange;
         _ = decimal.TryParse(GreenThresholdBox.Text, NumberStyles.Any, CultureInfo.InvariantCulture, out var green); _vm.GreenThreshold = green;
-        foreach (var checkbox in AdvisorTogglesPanel.Children.OfType<CheckBox>())
+        foreach (var checkbox in AdvisorTogglesPanel.Children.OfType<CheckBox>().Concat(AdvisorAdvancedTogglesPanel.Children.OfType<CheckBox>()))
             if (checkbox.Tag is string key) typeof(AdvisorOptions).GetProperty(key)?.SetValue(_vm.Advisor, checkbox.IsChecked == true);
+        if (decimal.TryParse(MinDropChaosBox.Text, NumberStyles.Any, CultureInfo.InvariantCulture, out var minDrop) && minDrop >= 0m)
+            _vm.Advisor.MinKeepDropChaos = minDrop;
+        if (decimal.TryParse(SoftAvoidTaxBox.Text, NumberStyles.Any, CultureInfo.InvariantCulture, out var softTax) && softTax >= 0m)
+            _vm.Advisor.SoftAvoidPenaltyDivines = softTax;
+        _vm.Advisor.HardAvoidRunes = HardAvoidRunesBox.Text?.Trim() ?? "";
         _vm.DebugOverlay = DebugOverlayCheck.IsChecked == true;
         foreach (var checkbox in DebugOverlayElementsPanel.Children.OfType<CheckBox>())
             if (checkbox.Tag is string key) _vm.DebugOverlayElements[key] = checkbox.IsChecked == true;
@@ -2266,8 +2271,11 @@ public sealed partial class DashboardWindow : Window
         var wasLoading = _loading; _loading = true;
         try
         {
-            foreach (var checkbox in AdvisorTogglesPanel.Children.OfType<CheckBox>())
+            foreach (var checkbox in AdvisorTogglesPanel.Children.OfType<CheckBox>().Concat(AdvisorAdvancedTogglesPanel.Children.OfType<CheckBox>()))
                 if (checkbox.Tag is string key) checkbox.IsChecked = (bool?)typeof(AdvisorOptions).GetProperty(key)?.GetValue(_vm.Advisor);
+            MinDropChaosBox.Text = _vm.Advisor.MinKeepDropChaos.ToString("0.##", CultureInfo.InvariantCulture);
+            SoftAvoidTaxBox.Text = _vm.Advisor.SoftAvoidPenaltyDivines.ToString("0.##", CultureInfo.InvariantCulture);
+            HardAvoidRunesBox.Text = _vm.Advisor.HardAvoidRunes ?? "";
             RefreshAdvisorPriority();
             AdvisorTierPanel.Children.Clear();
             var tiers = RuneCatalog.Default.ResolveTiers(_vm.Advisor);
@@ -2309,6 +2317,43 @@ public sealed partial class DashboardWindow : Window
             }
             AdvisorPriorityPanel.Children.Add(row);
         }
+    }
+    private void ApplyAutopilotPreset_Click(object sender, RoutedEventArgs e)
+    {
+        _vm.Advisor.Enabled = true;
+        _vm.Advisor.MinimalBestOnly = true;
+        _vm.Advisor.AllowOneTimeSoftAvoid = true;
+        _vm.Advisor.HardAvoidRunes = "Bloodletting";
+        _vm.Advisor.MinKeepDropChaos = 2m;
+        _vm.Advisor.SoftAvoidPenaltyDivines = 0.5m;
+        _vm.Advisor.ShowRemnantBanner = true;
+        _vm.Advisor.ShowBestPick = true;
+        _vm.Advisor.ExperimentalGoldBorderDetection = true;
+        _vm.PricingSource = "poe.ninja";
+        _vm.DisplayCurrency = "chaos";
+        var wasLoading = _loading; _loading = true;
+        try
+        {
+            PricingSourceCombo.SelectedItem = "poe.ninja";
+            CurrencyChaosCheck.IsChecked = true;
+            CurrencyExaltCheck.IsChecked = false;
+            UpdatePricingSourceWarning();
+        }
+        finally { _loading = wasLoading; }
+        RefreshAdvisorUi();
+        QueueAutoSave();
+    }
+    private void ApplyFullBadgesPreset_Click(object sender, RoutedEventArgs e)
+    {
+        _vm.Advisor.Enabled = true;
+        _vm.Advisor.MinimalBestOnly = false;
+        _vm.Advisor.ShowAvoidWarnings = true;
+        _vm.Advisor.ShowCarryBadges = true;
+        _vm.Advisor.ShowCarefulNotes = true;
+        _vm.Advisor.ShowBestPick = true;
+        _vm.Advisor.ShowRemnantBanner = true;
+        RefreshAdvisorUi();
+        QueueAutoSave();
     }
     private void ResetAdvisor_Click(object sender, RoutedEventArgs e)
     {

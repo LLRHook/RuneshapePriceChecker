@@ -1308,22 +1308,51 @@
                                               VerticalScrollBarVisibility="Auto"
                                               Padding="20,6,20,12">
                                     <StackPanel>
-                                        <TextBlock Style="{StaticResource SectionHeader}" Text="Remnant Advisor" Margin="0,12,0,6"/>
-                                        <StackPanel x:Name="AdvisorTogglesPanel"><CheckBox Tag="Enabled" Content="Enable Remnant Advisor" Margin="0,3" Checked="AutoSetting_Changed" Unchecked="AutoSetting_Changed"/>
-                                        <CheckBox Tag="ShowAvoidWarnings" Content="Show red Avoid warnings" Margin="0,3" Checked="AutoSetting_Changed" Unchecked="AutoSetting_Changed"/>
-                                        <CheckBox Tag="ShowCarryBadges" Content="Show Carry-S badges" Margin="0,3" Checked="AutoSetting_Changed" Unchecked="AutoSetting_Changed"/>
-                                        <CheckBox Tag="ShowCarefulNotes" Content="Show Careful notes" Margin="0,3" Checked="AutoSetting_Changed" Unchecked="AutoSetting_Changed"/>
-                                        <CheckBox Tag="ShowBestPick" Content="Show Best Pick" Margin="0,3" Checked="AutoSetting_Changed" Unchecked="AutoSetting_Changed"/>
-                                        <CheckBox Tag="ShowRemnantBanner" Content="Show whole-Remnant warning" Margin="0,3" Checked="AutoSetting_Changed" Unchecked="AutoSetting_Changed"/>
-                                        <CheckBox Tag="ExperimentalGoldBorderDetection" Content="Experimental gold-border detection" Margin="0,3" Checked="AutoSetting_Changed" Unchecked="AutoSetting_Changed"/>
-                                        <CheckBox Tag="AllowOneTimeSoftAvoid" Content="Allow 1x Avoid (except Bloodletting) for S-carry / 1d+" Margin="0,3" Checked="AutoSetting_Changed" Unchecked="AutoSetting_Changed"/>
-                                        <CheckBox Tag="MinimalBestOnly" Content="Minimal mode (highlight only the winning row)" Margin="0,3" Checked="AutoSetting_Changed" Unchecked="AutoSetting_Changed"/>
+                                        <TextBlock Style="{StaticResource SectionHeader}" Text="Remnant Autopilot" Margin="0,12,0,4"/>
+                                        <TextBlock Text="Highlights the single best row to run, or tells you when to reroll with Liquid Verisium / skip." Foreground="#9AA4B2" FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                            <Button Content="Autopilot Preset (Recommended)" Click="ApplyAutopilotPreset_Click" Padding="10,4" Margin="0,0,8,0" ToolTip="Minimal winning-row highlight, poe.ninja Chaos prices, 2c keep floor, 0.5d soft-avoid tax, Bloodletting hard-block."/>
+                                            <Button Content="Full Row Badges" Click="ApplyFullBadgesPreset_Click" Padding="10,4" ToolTip="Show color-coded badges on every row instead of minimal highlight."/>
                                         </StackPanel>
-                                        <TextBlock Text="Carry-S Priority Order" Foreground="#FACC15" Margin="0,10,0,4"/>
-                                        <StackPanel x:Name="AdvisorPriorityPanel"/>
-                                        <TextBlock Text="All 33 Runes - Tier Editor" Foreground="#E8ECF1" Margin="0,10,0,4"/>
-                                        <ScrollViewer Height="260" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="AdvisorTierPanel"/></ScrollViewer>
-                                        <Button Content="Reset to Cyclone Duelist Preset" Click="ResetAdvisor_Click" HorizontalAlignment="Left" Margin="0,8,0,12"/>
+                                        <StackPanel x:Name="AdvisorTogglesPanel">
+                                            <CheckBox Tag="Enabled" Content="Enable Remnant Advisor" Margin="0,3" Checked="AutoSetting_Changed" Unchecked="AutoSetting_Changed"/>
+                                            <CheckBox Tag="MinimalBestOnly" Content="Minimal mode — only highlight the winning row (lightweight)" Margin="0,3" Checked="AutoSetting_Changed" Unchecked="AutoSetting_Changed"/>
+                                            <CheckBox Tag="AllowOneTimeSoftAvoid" Content="Allow 1x soft-avoid (e.g. Volcanic) for S-carry or drops" Margin="0,3" Checked="AutoSetting_Changed" Unchecked="AutoSetting_Changed"/>
+                                        </StackPanel>
+                                        <Grid Margin="0,8,0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="190"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/>
+                                            </Grid.RowDefinitions>
+                                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Min drop to keep (Chaos):" Foreground="#E8ECF1" VerticalAlignment="Center" Margin="0,4" ToolTip="Without an S-tier carry, drops above this Chaos value are run instead of rerolling with Liquid Verisium."/>
+                                            <TextBox x:Name="MinDropChaosBox" Grid.Row="0" Grid.Column="1" Width="80" HorizontalAlignment="Left" Margin="0,3" TextChanged="AutoSetting_Changed"/>
+                                            <TextBlock Grid.Row="1" Grid.Column="0" Text="Soft-avoid tax (Divines):" Foreground="#E8ECF1" VerticalAlignment="Center" Margin="0,4" ToolTip="Max Divine value you're willing to give up to pick a clean row over a 1x soft-avoid row (default 0.5)."/>
+                                            <TextBox x:Name="SoftAvoidTaxBox" Grid.Row="1" Grid.Column="1" Width="80" HorizontalAlignment="Left" Margin="0,3" TextChanged="AutoSetting_Changed"/>
+                                            <TextBlock Grid.Row="2" Grid.Column="0" Text="Never-run runes (Hard Avoid):" Foreground="#E8ECF1" VerticalAlignment="Center" Margin="0,4" ToolTip="Comma-separated runes that are NEVER picked even for S-carries or Divine drops (e.g. Bloodletting)."/>
+                                            <TextBox x:Name="HardAvoidRunesBox" Grid.Row="2" Grid.Column="1" MinWidth="180" HorizontalAlignment="Left" Margin="0,3" TextChanged="AutoSetting_Changed"/>
+                                        </Grid>
+                                        <Expander Header="Advanced Advisor Settings &amp; All 33 Runes" Foreground="#CBD5E1" Margin="0,6,0,10">
+                                            <StackPanel Margin="6,6,0,0">
+                                                <StackPanel x:Name="AdvisorAdvancedTogglesPanel">
+                                                    <CheckBox Tag="ShowAvoidWarnings" Content="Show red Avoid warnings (Full mode)" Margin="0,3" Checked="AutoSetting_Changed" Unchecked="AutoSetting_Changed"/>
+                                                    <CheckBox Tag="ShowCarryBadges" Content="Show Carry-S badges (Full mode)" Margin="0,3" Checked="AutoSetting_Changed" Unchecked="AutoSetting_Changed"/>
+                                                    <CheckBox Tag="ShowCarefulNotes" Content="Show Careful notes (Full mode)" Margin="0,3" Checked="AutoSetting_Changed" Unchecked="AutoSetting_Changed"/>
+                                                    <CheckBox Tag="ShowBestPick" Content="Show Best Pick label" Margin="0,3" Checked="AutoSetting_Changed" Unchecked="AutoSetting_Changed"/>
+                                                    <CheckBox Tag="ShowRemnantBanner" Content="Show Reroll / Skip top banner" Margin="0,3" Checked="AutoSetting_Changed" Unchecked="AutoSetting_Changed"/>
+                                                    <CheckBox Tag="ExperimentalGoldBorderDetection" Content="Detect gold carry-forward Power Rune slot" Margin="0,3" Checked="AutoSetting_Changed" Unchecked="AutoSetting_Changed"/>
+                                                </StackPanel>
+                                                <TextBlock Text="Carry-S Priority Order" Foreground="#FACC15" Margin="0,10,0,4"/>
+                                                <StackPanel x:Name="AdvisorPriorityPanel"/>
+                                                <TextBlock Text="All 33 Runes - Tier Editor" Foreground="#E8ECF1" Margin="0,10,0,4"/>
+                                                <ScrollViewer Height="260" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="AdvisorTierPanel"/></ScrollViewer>
+                                                <Button Content="Reset All Rune Tiers to Default" Click="ResetAdvisor_Click" HorizontalAlignment="Left" Margin="0,8,0,8"/>
+                                            </StackPanel>
+                                        </Expander>
                                         <!-- App -->
                                         <TextBlock Style="{StaticResource SectionHeader}"
                                                    Text="App"
