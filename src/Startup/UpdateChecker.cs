@@ -57,10 +57,10 @@ internal sealed class UpdateChecker(
         }, cancellationToken);
     }
 
-    internal async Task RepairBrokenUpdaterIfNeededAsync()
+    internal async Task RepairBrokenUpdaterIfNeededAsync(string? installDirectory = null)
     {
         if (!updateOptions.Value.AutoUpdate) return;
-        var installDir = AppContext.BaseDirectory;
+        var installDir = installDirectory ?? AppContext.BaseDirectory;
         var updaterPath = Path.Combine(installDir, "Update.exe");
         if (!File.Exists(updaterPath)) return;
         if (new FileInfo(updaterPath).Length < 10_000_000) return;

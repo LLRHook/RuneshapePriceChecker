@@ -154,7 +154,7 @@ public class AppOptionsBindingTests
 
         Assert.Equal(LogLevel.Information, app.LogLevel);
         Assert.Equal("poe2scout", pricing.PricingSource);
-        Assert.True(update.AutoUpdate);
+        Assert.False(update.AutoUpdate);
     }
 
     private static IConfiguration BuildConfig(Dictionary<string, string?> values)

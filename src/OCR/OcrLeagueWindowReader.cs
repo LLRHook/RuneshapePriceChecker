@@ -1,4 +1,5 @@
-﻿using System.Diagnostics;
+using RuneshapePriceChecker.Runes;
+using System.Diagnostics;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using RuneshapePriceChecker.App.Dashboard;
@@ -25,6 +26,12 @@ public sealed class OcrLeagueWindowReader : ILeagueWindowReader, IDisposable
     private readonly object _ocrGate = new();
     private IDisposable? _optionsSubscription;
     private bool _disposed;
+    private readonly IOptionsMonitor<AdvisorOptions>? _advisorOptions;
+    private AdvisorOptions? _lastAdvisorOptions;
+    private readonly RuneTileLocator _runeLocator = new();
+    private readonly RuneBorderClassifier _runeBorders = new();
+    private IReadOnlyList<RowRuneScanResult>? _lastRowRunes;
+
     private WindowsOcrEngine? _windowsOcrEngine;
     private string? _activeOcrBackend;
     private string? _activeOcrLanguage;
@@ -37,8 +44,10 @@ public sealed class OcrLeagueWindowReader : ILeagueWindowReader, IDisposable
         ILogger<OcrLeagueWindowReader> logger,
         ILoggerFactory loggerFactory,
         DashboardService dashboard,
-        DebugMetricsCollector metrics)
+        DebugMetricsCollector metrics,
+        IOptionsMonitor<AdvisorOptions>? advisorOptions = null)
     {
+        _advisorOptions = advisorOptions;
         _options = options;
         _appOptions = appOptions;
         _windowResolutionProvider = windowResolutionProvider;
@@ -389,7 +398,7 @@ public sealed class OcrLeagueWindowReader : ILeagueWindowReader, IDisposable
 
             _dashboard.SetStatus("Scanning league panel", "green");
 
-            _lastSnapshot = new LeagueWindowSnapshot(lines, capturedAt, matchedYPositions, InterfaceDetected: true, CaptureMethod: ResolveStatusLine(), CropBounds: _lastCropBounds, RetryRegions: _retryRegions.Count > 0 ? [.. _retryRegions] : null, RejectedRegions: _rejectedRegions.Count > 0 ? [.. _rejectedRegions] : null);
+            _lastSnapshot = new LeagueWindowSnapshot(lines, capturedAt, matchedYPositions, InterfaceDetected: true, CaptureMethod: ResolveStatusLine(), CropBounds: _lastCropBounds, RetryRegions: _retryRegions.Count > 0 ? [.. _retryRegions] : null, RejectedRegions: _rejectedRegions.Count > 0 ? [.. _rejectedRegions] : null, RowRunes: MapRuneRows(matchedYPositions));
             _metrics.ItemsDetected = lines.Length;
             _metrics.InterfaceDetected = true;
             return _lastSnapshot;
@@ -663,6 +672,11 @@ public sealed class OcrLeagueWindowReader : ILeagueWindowReader, IDisposable
             using (_perf.Measure(OcrPerfTiming.Slot.PostProcess))
                 (rowYs, rowHeights) = OcrPipeline.DetectRowPositions(pixelBytes, preprocessed.Width, preprocessed.Height, stride, crop);
             _logger.LogTrace("GDI: DetectRowPositions done");
+            var client = _windowResolutionProvider.CurrentWindowCaptureContext;
+            _lastRowRunes = _runeBorders.Classify(capturedBitmap,
+                _runeLocator.Locate(capturedBitmap, rowYs.Select((y, i) => y + rowHeights[i] / 2).ToArray(), client?.ClientHeight ?? 1080,
+                    region.X - (client?.ClientX ?? 0), _windowResolutionProvider.ControllerActive),
+                _advisorOptions?.CurrentValue.ExperimentalGoldBorderDetection ?? true);
             _lastOcrRowHeights = rowHeights;
             _lastOcrRowYPositions = rowYs;
             _lastCropBounds = crop;
@@ -886,10 +900,25 @@ public sealed class OcrLeagueWindowReader : ILeagueWindowReader, IDisposable
         return string.IsNullOrWhiteSpace(options.Language) ? "eng" : options.Language;
     }
 
+    private IReadOnlyList<RowRuneScanResult>? MapRuneRows(IReadOnlyList<int> positions)
+    {
+        if (_lastRowRunes is null || _lastOcrRowYPositions is null) return null;
+        var result = new List<RowRuneScanResult>();
+        for (var i = 0; i < positions.Count; i++)
+        {
+            var original = Array.IndexOf(_lastOcrRowYPositions, positions[i]);
+            var scan = _lastRowRunes.FirstOrDefault(r => r.RowIndex == original);
+            if (scan is not null) result.Add(scan with { RowIndex = i });
+        }
+        return result.AsReadOnly();
+    }
+
     private bool TrySkipOcrViaFrameDifferencing(Bitmap bitmap, OcrOptions currentOptions)
     {
         if (_options.CurrentValue.BypassOcrCache)
             return false;
+        var advisor = _advisorOptions?.CurrentValue;
+        if (!ReferenceEquals(_lastAdvisorOptions, advisor)) { _lastAdvisorOptions = advisor; return false; }
 
         // When the options object reference changes (meaning IOptionsMonitor created
         // a new instance after a config reload), invalidate the cache so new values
@@ -922,8 +951,8 @@ public sealed class OcrLeagueWindowReader : ILeagueWindowReader, IDisposable
             unchecked
             {
                 long hash = 17;
-                const int stepX = 8;
-                const int stepY = 4;
+                const int stepX = 1;
+                const int stepY = 1;
                 for (var y = 0; y < data.Height; y += stepY)
                 {
                     Marshal.Copy(data.Scan0 + (y * stride), rowBytes, 0, stride);
@@ -931,7 +960,7 @@ public sealed class OcrLeagueWindowReader : ILeagueWindowReader, IDisposable
                     {
                         var idx = x * bpp;
                         if (idx + 2 < stride)
-                            hash = (hash * 31) + rowBytes[idx] + rowBytes[idx + 1] + rowBytes[idx + 2];
+                            hash = (((hash * 31) + rowBytes[idx]) * 31 + rowBytes[idx + 1]) * 31 + rowBytes[idx + 2];
                     }
                 }
                 return hash;

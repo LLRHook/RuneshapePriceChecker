@@ -1,0 +1,110 @@
+using System.Drawing;
+using System.IO;
+using System.Diagnostics;
+using RuneshapePriceChecker.Configuration;
+using RuneshapePriceChecker.Contracts;
+using RuneshapePriceChecker.Runes;
+using Xunit;
+using Xunit.Abstractions;
+namespace RuneshapePriceChecker.Tests.Runes;
+public class RuneRecognitionRealImageTests(ITestOutputHelper output)
+{
+    private static readonly int[] Centers = Enumerable.Range(0, 8).Select(i => (int)Math.Round(17.5 + i * 47.2)).ToArray();
+    private static readonly string[][] Truth = [["Volcanic", "Lightning", "Earth", "Tempest"], ["Volcanic", "Earth", "Stone", "Opulent"], ["Volcanic", "Sky", "Momentum", "Opulent"], ["Volcanic", "Momentum", "Rage", "Opulent"], ["Volcanic", "Bloodletting", "Momentum", "Opulent"], ["Volcanic", "Vision"], ["Volcanic", "Fire"], ["Volcanic", "Fire"]];
+    private static Bitmap Example()
+    {
+        using var stream = typeof(RuneCatalog).Assembly.GetManifestResourceStream("RuneshapePriceChecker.img.example.png")!;
+        using var original = new Bitmap(stream);
+        return original.Clone(new Rectangle(49, 117, 497, 536), System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+    }
+    [Fact]
+    public void All26RealGlyphsAndEightAvoidRows()
+    {
+        using var image = Example(); var locator = new RuneTileLocator();
+        var watch = Stopwatch.StartNew();
+        var rows = new RuneBorderClassifier().Classify(image, locator.Locate(image, Centers, 1080, 49));
+        var advice = new RemnantAdvisor().Evaluate(new LeagueWindowSnapshot(Enumerable.Repeat("unknown reward", 8).ToArray(), DateTimeOffset.UtcNow, RowRunes: rows), new AdvisorOptions());
+        watch.Stop(); output.WriteLine($"Single scan including advisor: {watch.Elapsed.TotalMilliseconds:F3} ms");
+        foreach (var row in rows) output.WriteLine($"{row.RowIndex}: " + string.Join("; ", row.Tiles.Select(t => $"{t.RuneName ?? "?"} {t.Score:F3}/{t.SecondBestScore:F3} {t.Bounds} {t.BorderKind} R-B={t.RedMinusBlue}")));
+        Assert.Equal(26, rows.Sum(r => r.Tiles.Count));
+        for (var i = 0; i < 8; i++) { Assert.Equal(Truth[i], rows[i].Tiles.Select(t => t.RuneName)); Assert.Equal(RuneBorderKind.BlueInscribed, rows[i].Tiles[0].BorderKind); }
+        Assert.All(advice.Rows, r => Assert.Equal(RowVerdict.AvoidRed, r.Verdict)); Assert.Contains("Volcanic", advice.RemnantWarning);
+    }
+    [Fact]
+    public void EmptyParchmentHasNoTiles()
+    {
+        using var image = new Bitmap(497, 536); using var g = Graphics.FromImage(image); g.Clear(Color.FromArgb(160, 140, 100));
+        Assert.All(new RuneTileLocator().Locate(image, Centers, 1080, 49), r => Assert.Empty(r.Tiles));
+    }
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void GoldColumnsRequireConsensusAndAvoidStillWins(int goldCount)
+    {
+        using var image = Example(); var rows = new RuneTileLocator().Locate(image, Centers, 1080, 49);
+        using (var g = Graphics.FromImage(image)) using (var pen = new Pen(Color.FromArgb(222, 182, 90), 4))
+            foreach (var row in rows.Take(5)) foreach (var tile in row.Tiles.Skip(4 - goldCount)) g.DrawRectangle(pen, tile.Bounds.X + 1, tile.Bounds.Y + 1, tile.Bounds.Width - 3, tile.Bounds.Height - 3);
+        var classified = new RuneBorderClassifier().Classify(image, rows);
+        Assert.All(classified.Take(5), r => { Assert.Equal(GoldDetectionConfidence.Confirmed, r.GoldConfidence); Assert.Equal(goldCount, r.Tiles.Count(t => t.BorderKind == RuneBorderKind.GoldCarry)); });
+        var advice = new RemnantAdvisor().Evaluate(new LeagueWindowSnapshot(Enumerable.Repeat("unknown", 8).ToArray(), DateTimeOffset.UtcNow, RowRunes: classified), new());
+        Assert.All(advice.Rows, r => Assert.Equal(RowVerdict.AvoidRed, r.Verdict));
+        var safe = classified[1] with { RowIndex = 0, Tiles = classified[1].Tiles.Select((t, i) => i == 0 ? t with { RuneName = "Fire" } : t).ToArray() };
+        var safeAdvice = new RemnantAdvisor().Evaluate(new LeagueWindowSnapshot(["unknown"], DateTimeOffset.UtcNow, RowRunes: [safe]), new());
+        Assert.Equal("CARRY Opulent #1", safeAdvice.Rows[0].Text);
+        Assert.All(new RuneBorderClassifier().Classify(image, rows, false), r => { Assert.Equal(GoldDetectionConfidence.Uncertain, r.GoldConfidence); Assert.DoesNotContain(r.Tiles, t => t.BorderKind == RuneBorderKind.GoldCarry); });
+    }
+    [Fact]
+    public void HoverOutlineNeverClaimsGold()
+    {
+        using var image = Example(); var rows = new RuneTileLocator().Locate(image, Centers, 1080, 49);
+        using (var g = Graphics.FromImage(image)) using (var pen = new Pen(Color.FromArgb(205, 190, 147), 3))
+        { g.DrawRectangle(pen, 1, rows[2].Tiles[0].Bounds.Top - 2, 490, 37); foreach (var tile in rows[2].Tiles) g.DrawRectangle(pen, tile.Bounds); }
+        Assert.All(new RuneBorderClassifier().Classify(image, rows), r => Assert.DoesNotContain(r.Tiles, t => t.BorderKind == RuneBorderKind.GoldCarry));
+    }
+    [Fact]
+    public void DenseHashDetectsSingleBorderPixelChange()
+    {
+        using var image = Example(); var before = RuneTileLocator.ComputeDenseFrameHash(image); var c = image.GetPixel(10, 10); image.SetPixel(10, 10, Color.FromArgb(c.R ^ 1, c.G, c.B)); Assert.NotEqual(before, RuneTileLocator.ComputeDenseFrameHash(image));
+    }
+    [Fact]
+    public void CacheInvalidatesOnBorderAndGeometryChanges()
+    {
+        using var image = Example(); var locator = new RuneTileLocator();
+        var rows = locator.Locate(image, Centers, 1080, 49);
+        Assert.Same(rows, locator.Locate(image, Centers, 1080, 49));
+        image.SetPixel(10, 10, Color.Magenta);
+        var changed = locator.Locate(image, Centers, 1080, 49); Assert.NotSame(rows, changed);
+        Assert.NotSame(changed, locator.Locate(image, Centers.Select(y => y + 1).ToArray(), 1080, 49));
+    }
+    [Theory]
+    [InlineData(900)]
+    [InlineData(1440)]
+    [InlineData(2160)]
+    public void ScaledImagesKeepAll26Glyphs(int height)
+    {
+        using var image = Example(); var u = height / 1080.0;
+        using var scaled = new Bitmap(image, new Size((int)Math.Round(image.Width * u), (int)Math.Round(image.Height * u)));
+        var rows = new RuneTileLocator().Locate(scaled, Centers.Select(y => (int)Math.Round(y * u)).ToArray(), height, (int)Math.Round(49 * u));
+        for (var i = 0; i < 8; i++) Assert.Equal(Truth[i], rows[i].Tiles.Select(t => t.RuneName));
+    }
+    [Fact]
+    public void PublicHoveredScreenshotWhenAvailableHasNoGold()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root != null && !File.Exists(Path.Combine(root.FullName, "RuneshapePriceChecker.csproj"))) root = root.Parent;
+        var path = Path.Combine(root!.FullName, ".git", "agent-handoffs", "driver-remnant-advisor", "evidence", "L1", "web", "img", "rsui2.jpg");
+        if (!File.Exists(path)) { output.WriteLine("Optional public screenshot absent; synthetic hover test remains mandatory."); return; }
+        using var image = new Bitmap(path);
+        var rows = new RuneTileLocator().Locate(image, Enumerable.Range(0, 4).Select(i => 416 + i * 95).ToArray(), 2160, 0);
+        Assert.Equal(16, rows.Sum(r => r.Tiles.Count));
+        var classified = new RuneBorderClassifier().Classify(image, rows);
+        Assert.All(classified, r => Assert.DoesNotContain(r.Tiles, t => t.BorderKind == RuneBorderKind.GoldCarry));
+    }
+    [Fact]
+    public void ControllerLayoutSearchesStripAboveText()
+    {
+        using var image = Example();
+        var rows = new RuneTileLocator().Locate(image, Centers.Select(y => y + 36).ToArray(), 1080, 49, true);
+        for (var i = 0; i < 8; i++) Assert.Equal(Truth[i], rows[i].Tiles.Select(t => t.RuneName));
+    }
+}

@@ -24,6 +24,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="src\Runes\Data\*.json" />
     <EmbeddedResource Include="img\example.png" Condition="Exists('img\example.png')" />
     <EmbeddedResource Include="src\Pricing\translations.json" Visible="false" Link="tesseract\translations.json" />
     <EmbeddedResource Include="ocr\translations\fra.ndjson" Visible="false" Link="translations\fra.ndjson" />

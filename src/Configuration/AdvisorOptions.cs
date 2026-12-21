@@ -1,0 +1,14 @@
+namespace RuneshapePriceChecker.Configuration;
+
+public sealed class AdvisorOptions
+{
+    public bool Enabled { get; set; } = true;
+    public bool ShowAvoidWarnings { get; set; } = true;
+    public bool ShowCarryBadges { get; set; } = true;
+    public bool ShowCarefulNotes { get; set; } = true;
+    public bool ShowBestPick { get; set; } = true;
+    public bool ShowRemnantBanner { get; set; } = true;
+    public bool ExperimentalGoldBorderDetection { get; set; } = true;
+    public Dictionary<string, string>? RuneTiers { get; set; }
+    public string? CarryPriority { get; set; } = "Opulent,Power,Death,Bond,Oath,Soul,Time";
+}

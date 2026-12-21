@@ -47,14 +47,14 @@ public sealed class DashboardViewModel(string configPath)
     public bool Banner { get; set; } = true;
     public string OcrLanguage { get; set; } = "eng";
     public string OcrBackend { get; set; } = "windows";
-    public bool AutoUpdate { get; set; } = true;
+    public bool AutoUpdate { get; set; } = false;
     public bool BringToForeground { get; set; } = true;
     public bool AlwaysOnTop { get; set; }
     public bool RememberDebugPanel { get; set; }
     public bool CloseWithPoE2 { get; set; }
     public bool OpenWithPoE2 { get; set; }
     public bool AutoRestartOnCrash { get; set; }
-    public bool SendAutomaticCrashReports { get; set; } = true;
+    public bool SendAutomaticCrashReports { get; set; } = false;
     public string CaptureMode { get; set; } = "printwindow";
     public int ScanIntervalMs { get; set; } = 100;
     public bool OverlayScaleAuto { get; set; } = true;
@@ -124,7 +124,7 @@ public sealed class DashboardViewModel(string configPath)
                 CloseWithPoE2 = app.Val("CloseWithPoE2", false);
                 OpenWithPoE2 = app.Val("OpenWithPoE2", false);
                 AutoRestartOnCrash = app.Val("AutoRestartOnCrash", false);
-                SendAutomaticCrashReports = app.Val("SendAutomaticCrashReports", true);
+                SendAutomaticCrashReports = app.Val("SendAutomaticCrashReports", false);
 
             }
 
@@ -179,7 +179,7 @@ public sealed class DashboardViewModel(string configPath)
             }
 
             if (root["Update"] is JsonNode update)
-                AutoUpdate = update.Val("AutoUpdate", true);
+                AutoUpdate = update.Val("AutoUpdate", false);
 
             if (root["Window"] is JsonNode win)
                 _ = win; // Window section kept for layout settings

@@ -7,6 +7,17 @@ public static class AppSettingsBootstrapper
 {
     private const string DefaultAppSettingsJson = """
 {
+    "Advisor": {
+      "Enabled": true,
+      "ShowAvoidWarnings": true,
+      "ShowCarryBadges": true,
+      "ShowCarefulNotes": true,
+      "ShowBestPick": true,
+      "ShowRemnantBanner": true,
+      "ExperimentalGoldBorderDetection": true,
+      "RuneTiers": null,
+      "CarryPriority": "Opulent,Power,Death,Bond,Oath,Soul,Time"
+    },
     "App": {
         "LogLevel": "Information",
         "BringToForeground": true,

@@ -24,7 +24,8 @@ public sealed class LeaguePricingWorker(
     IOptionsMonitor<AppOptions> appOptions,
     IOptionsMonitor<OcrOptions> ocrOptions,
     ILogger<LeaguePricingWorker> logger,
-    ItemNameTranslator? translator = null) : BackgroundService
+    ItemNameTranslator? translator = null,
+    IOptionsMonitor<AdvisorOptions>? advisorOptions = null) : BackgroundService
 {
     private double TargetCycleMs => ocrOptions.CurrentValue.ScanIntervalMs;
 
@@ -233,7 +234,7 @@ public sealed class LeaguePricingWorker(
                 }
 
                 // Skip all overlay work when snapshot content unchanged (same items, same positions)
-                var snapshotHash = ComputeSnapshotHash(snapshot);
+                var snapshotHash = ComputeSnapshotHash(snapshot) + System.Text.Json.JsonSerializer.Serialize(advisorOptions?.CurrentValue ?? new AdvisorOptions());
                 var renderedRegion = windowResolution.CurrentCaptureRegion;
                 var pricingRevision = pricingCache.Revision;
                 var pricingReady = pricingCache.IsReady;
@@ -440,6 +441,8 @@ public sealed class LeaguePricingWorker(
                 hash = (hash * 31) + y;
         hash = (hash * 31) + (snapshot.CaptureMethod?.GetHashCode(StringComparison.Ordinal) ?? 0);
         hash = (hash * 31) + (snapshot.InterfaceDetected ? 1 : 0);
+        if (snapshot.RowRunes is not null)
+            hash = (hash * 31) + System.Text.Json.JsonSerializer.Serialize(snapshot.RowRunes).GetHashCode(StringComparison.Ordinal);
         return hash.ToString(CultureInfo.InvariantCulture);
     }
 

@@ -168,9 +168,9 @@ public class DashboardViewModelSettingsTests
             Assert.False(vm.SaveDebugImages);
             Assert.True(vm.PricingOverlay);
             Assert.True(vm.Banner);
-            Assert.True(vm.AutoUpdate);
+            Assert.False(vm.AutoUpdate);
             Assert.False(vm.RememberDebugPanel);
-            Assert.True(vm.SendAutomaticCrashReports);
+            Assert.False(vm.SendAutomaticCrashReports);
         }
         finally { TryDelete(path); }
     }

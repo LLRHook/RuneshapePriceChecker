@@ -206,6 +206,9 @@ var host = Host.CreateDefaultBuilder(args)
     {
         MetadataGate.Initialize(context.Configuration.GetValue<bool>("App:UseMetadataSerialization"));
 
+        _ = services.Configure<AdvisorOptions>(context.Configuration.GetSection("Advisor"));
+        _ = services.AddSingleton<RuneshapePriceChecker.Runes.RuneCatalog>();
+        _ = services.AddSingleton<RuneshapePriceChecker.Runes.RemnantAdvisor>();
         _ = services.Configure<AppOptions>(context.Configuration.GetSection("App"));
         _ = services.Configure<UpdateOptions>(context.Configuration.GetSection("Update"));
         _ = services.Configure<WindowOptions>(context.Configuration.GetSection("Window"));
