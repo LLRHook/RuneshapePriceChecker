@@ -14,8 +14,23 @@ public sealed class RuneGlyphMatcher(RuneCatalog? catalog = null)
                 pixels[y * n + x] = image.Gray(bounds.X + bounds.Width * (.12 + .76 * x / n), bounds.Y + bounds.Height * (.12 + .76 * y / n));
         if (pixels.Max() - pixels.Min() < 1) return new(null, 0, 0, RuneMatchKind.Blank);
         var background = Blur(pixels, 6);
-        for (var i = 0; i < pixels.Length; i++) pixels[i] = Math.Max(0, background[i] - pixels[i]);
-        pixels = Blur(pixels, .5);
+        var dark = new float[pixels.Length];
+        for (var i = 0; i < pixels.Length; i++) dark[i] = Math.Max(0, background[i] - pixels[i]);
+        var match = Score(dark);
+        if (match.Kind != RuneMatchKind.Recognized)
+        {
+            // Bright metallic glyphs (e.g. silver Wisdom, gold Opulent) are brighter than parchment
+            // inside their dark outline, so abs(background - pixel) recovers their full stroke.
+            var metallic = new float[pixels.Length];
+            for (var i = 0; i < pixels.Length; i++) metallic[i] = Math.Abs(background[i] - pixels[i]);
+            var alt = Score(metallic);
+            if (alt.Kind == RuneMatchKind.Recognized && alt.Score > match.Score) match = alt;
+        }
+        return match;
+    }
+    private RuneGlyphMatch Score(float[] signal)
+    {
+        var pixels = Blur(signal, .5);
         Normalize(pixels);
         float best = -1, second = -1;
         string? name = null;

@@ -491,7 +491,8 @@ public sealed class PricingOverlayRenderer(
             RowVerdict.HasCarryS when options.ShowCarryBadges => new(prefix + row.Text, Color.FromArgb(15,61,46), Color.FromArgb(74,222,128), Color.White),
             RowVerdict.CarefulAmber when options.ShowCarefulNotes => new("! " + row.Text, Color.FromArgb(120,53,15), Color.FromArgb(245,158,11), Color.White),
             RowVerdict.CheckRunes => new("? " + row.Text, Color.FromArgb(55,65,81), Color.FromArgb(156,163,175), Color.LightGray),
-            RowVerdict.Safe when best && options.ShowBestPick => new("* BEST", Color.FromArgb(75,55,10), Color.Gold, Color.Gold),
+            RowVerdict.Safe when best && options.ShowBestPick => new(string.IsNullOrEmpty(row.Text) ? "* BEST" : "* BEST | " + row.Text, Color.FromArgb(75,55,10), Color.Gold, Color.Gold),
+            RowVerdict.Safe when !string.IsNullOrEmpty(row.Text) && options.ShowCarryBadges => new(row.Text, Color.FromArgb(30,41,59), Color.FromArgb(148,163,184), Color.White),
             _ => null
         };
     }

@@ -62,59 +62,77 @@ public sealed class RuneTileLocator(RuneGlyphMatcher? matcher = null)
         var reference = samples.Count == 0 ? 0 : samples[^1] * .95;
         for (var row = 0; row < rowTextCenters.Count; row++)
         {
-            var tiles = new List<RuneTileScanResult>();
             var firstX = (int)Math.Round(57 * u - regionOffsetX);
             var firstY = (int)Math.Round(rowTextCenters[row] - (controllerLayout ? 53 : 16.5) * u);
-            var dx = 0; var dy = 0; var rightmost = -1; var aligned = false;
-            for (var col = 0; col < 10; col++)
+            var tiles = ScanRow(pixels, firstX, firstY, size, u, reference, false);
+            if (!controllerLayout && !tiles.Any(t => t.MatchKind == RuneMatchKind.Recognized))
             {
-                var x = firstX + (int)Math.Round(col * 40.4 * u) + dx; var y = firstY + dy;
-                var nominal = new Rectangle(x, y, size, size);
-                if (nominal.X < 0 || nominal.Y < 0 || nominal.Right > pixels.Width || nominal.Bottom > pixels.Height) break;
-                // Uniform parchment cannot contain a glyph. Dark/neutral occlusions still
-                // count as occupied even when correlation cannot identify their contents.
-                var evidence = HasTileEvidence(pixels, nominal, reference);
-                var partialFrame = !evidence && size < 33 && HasTileEvidence(pixels, nominal, reference, true);
-                var nominalMatch = !evidence ? _matcher.Match(pixels, nominal) : null;
-                if (!evidence && !partialFrame && nominalMatch?.Kind != RuneMatchKind.Recognized)
+                // 5+ rune rows in mouse mode stack the rune strip above the reward text.
+                var aboveY = (int)Math.Round(rowTextCenters[row] - 57 * u);
+                if (aboveY < 0 && aboveY >= -size / 4) aboveY = 0;
+                if (aboveY >= 0)
                 {
-                    tiles.Add(new(nominal, null, 0, 0, RuneMatchKind.Unknown));
-                    continue;
+                    var above = ScanRow(pixels, firstX, aboveY, size, u, reference, true);
+                    if (above.Any(t => t.MatchKind == RuneMatchKind.Recognized)) tiles = above;
                 }
-                var radius = Math.Max(1, (int)Math.Round((!aligned ? 4 : 1) * u));
-                RuneGlyphMatch? best = null; Rectangle bestBounds = default;
-                var offsets = new[] { 0 }.Concat(Enumerable.Range(1, radius).SelectMany(i => new[] { -i, i })).ToArray();
-                foreach (var sy in offsets)
-                {
-                    foreach (var sx in offsets)
-                    {
-                        var bounds = new Rectangle(x + sx, y + sy, size, size);
-                        if (bounds.X < 0 || bounds.Y < 0 || bounds.Right > pixels.Width || bounds.Bottom > pixels.Height) continue;
-                        var match = _matcher.Match(pixels, bounds);
-                        if (best is null || match.Score > best.Score) { best = match; bestBounds = bounds; }
-                        if (best.Score >= .85f && best.Score - best.SecondBestScore >= .3f) break;
-                    }
-                    if (best is not null && best.Score >= .85f && best.Score - best.SecondBestScore >= .3f) break;
-                }
-                if (best is null) break;
-                // A later ambiguous alignment must never override a readable nominal glyph.
-                if (best.Kind != RuneMatchKind.Recognized && nominalMatch?.Kind == RuneMatchKind.Recognized)
-                { best = nominalMatch; bestBounds = nominal; }
-                // At sub-1080p sizes antialiasing can erase a bracket. Require a
-                // confident glyph for partial frames so reward lettering is not a tile.
-                if (!evidence && best.Kind != RuneMatchKind.Recognized)
-                {
-                    tiles.Add(new(nominal, null, 0, 0, RuneMatchKind.Unknown));
-                    continue;
-                }
-                rightmost = col;
-                if (!aligned && best.Kind == RuneMatchKind.Recognized) { dx += bestBounds.X - x; dy += bestBounds.Y - y; aligned = true; }
-                tiles.Add(new(bestBounds, best.RuneName, best.Score, best.SecondBestScore, best.Kind == RuneMatchKind.Blank ? RuneMatchKind.Unknown : best.Kind));
             }
-            if (tiles.Count > rightmost + 1) tiles.RemoveRange(rightmost + 1, tiles.Count - rightmost - 1);
             rows.Add(new(row, tiles.AsReadOnly()));
         }
         _cachedRows = rows.AsReadOnly();
         return _cachedRows;
+    }
+    private List<RuneTileScanResult> ScanRow(RunePixels pixels, int firstX, int firstY, int size, double u, double reference, bool quickBlankCheck)
+    {
+        var tiles = new List<RuneTileScanResult>();
+        var dx = 0; var dy = 0; var rightmost = -1; var aligned = false;
+        for (var col = 0; col < 10; col++)
+        {
+            var x = firstX + (int)Math.Round(col * 40.4 * u) + dx; var y = firstY + dy;
+            var nominal = new Rectangle(x, y, size, size);
+            if (nominal.X < 0 || nominal.Y < 0 || nominal.Right > pixels.Width || nominal.Bottom > pixels.Height) break;
+            // Uniform parchment cannot contain a glyph. Dark/neutral occlusions still
+            // count as occupied even when correlation cannot identify their contents.
+            var evidence = HasTileEvidence(pixels, nominal, reference);
+            var partialFrame = !evidence && size < 33 && HasTileEvidence(pixels, nominal, reference, true);
+            var nominalMatch = !evidence ? _matcher.Match(pixels, nominal) : null;
+            if (!evidence && !partialFrame && nominalMatch?.Kind != RuneMatchKind.Recognized)
+            {
+                tiles.Add(new(nominal, null, 0, 0, RuneMatchKind.Unknown));
+                if (quickBlankCheck && col == 1 && rightmost < 0) return [];
+                continue;
+            }
+            var radius = Math.Max(1, (int)Math.Round((!aligned ? 4 : 1) * u));
+            RuneGlyphMatch? best = null; Rectangle bestBounds = default;
+            var offsets = new[] { 0 }.Concat(Enumerable.Range(1, radius).SelectMany(i => new[] { -i, i })).ToArray();
+            foreach (var sy in offsets)
+            {
+                foreach (var sx in offsets)
+                {
+                    var bounds = new Rectangle(x + sx, y + sy, size, size);
+                    if (bounds.X < 0 || bounds.Y < 0 || bounds.Right > pixels.Width || bounds.Bottom > pixels.Height) continue;
+                    var match = _matcher.Match(pixels, bounds);
+                    if (best is null || match.Score > best.Score) { best = match; bestBounds = bounds; }
+                    if (best.Score >= .85f && best.Score - best.SecondBestScore >= .3f) break;
+                }
+                if (best is not null && best.Score >= .85f && best.Score - best.SecondBestScore >= .3f) break;
+            }
+            if (best is null) break;
+            // A later ambiguous alignment must never override a readable nominal glyph.
+            if (best.Kind != RuneMatchKind.Recognized && nominalMatch?.Kind == RuneMatchKind.Recognized)
+            { best = nominalMatch; bestBounds = nominal; }
+            // At sub-1080p sizes antialiasing can erase a bracket. Require a
+            // confident glyph for partial frames so reward lettering is not a tile.
+            if (!evidence && best.Kind != RuneMatchKind.Recognized)
+            {
+                tiles.Add(new(nominal, null, 0, 0, RuneMatchKind.Unknown));
+                if (quickBlankCheck && col == 1 && rightmost < 0) return [];
+                continue;
+            }
+            rightmost = col;
+            if (!aligned && best.Kind == RuneMatchKind.Recognized) { dx += bestBounds.X - x; dy += bestBounds.Y - y; aligned = true; }
+            tiles.Add(new(bestBounds, best.RuneName, best.Score, best.SecondBestScore, best.Kind == RuneMatchKind.Blank ? RuneMatchKind.Unknown : best.Kind));
+        }
+        if (tiles.Count > rightmost + 1) tiles.RemoveRange(rightmost + 1, tiles.Count - rightmost - 1);
+        return tiles;
     }
 }

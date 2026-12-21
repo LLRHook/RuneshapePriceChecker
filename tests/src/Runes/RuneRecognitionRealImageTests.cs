@@ -131,4 +131,33 @@ public class RuneRecognitionRealImageTests(ITestOutputHelper output)
             Assert.All(r.Tiles, t => Assert.Equal(RuneMatchKind.Recognized, t.MatchKind));
         });
     }
+    [Fact]
+    public void Real1440pSixRuneTallRowsFindGoldPowerSlotAboveText()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root != null && !File.Exists(Path.Combine(root.FullName, "RuneshapePriceChecker.csproj"))) root = root.Parent;
+        var path = Path.Combine(root!.FullName, "tests", "fixtures", "real-6rune-1440p.png");
+        using var image = new Bitmap(path);
+        var rowCenters = new[] { 230, 337 };
+        var rewards = new[] { "1x Uhtred's Saga", "3x Greater Chaos Orb" };
+        var rows = new RuneBorderClassifier().Classify(image, new RuneTileLocator().Locate(image, rowCenters, 1440, 0));
+        var advice = new RemnantAdvisor().Evaluate(new LeagueWindowSnapshot(rewards, DateTimeOffset.UtcNow, RowRunes: rows), new AdvisorOptions());
+        for (var i = 0; i < rows.Count; i++)
+            output.WriteLine($"{i} ({rewards[i]}): [{advice.Rows[i].Verdict}] {advice.Rows[i].Text} | " + string.Join("; ", rows[i].Tiles.Select(t => $"{t.RuneName ?? "?"} {t.Score:F2} {t.BorderKind} RB={t.RedMinusBlue} M={t.MaxChannel}")));
+        Assert.Equal(12, rows.Sum(r => r.Tiles.Count));
+        Assert.Equal(["Ward", "Vision", "Stone", "Arcane", "Wisdom", "Time"], rows[0].Tiles.Select(t => t.RuneName));
+        Assert.Equal(["Oath", "Ward", "Rage", "Volcanic", "Opulent", "Time"], rows[1].Tiles.Select(t => t.RuneName));
+        Assert.All(rows, r =>
+        {
+            Assert.Equal(GoldDetectionConfidence.Confirmed, r.GoldConfidence);
+            Assert.Equal(RuneBorderKind.GoldCarry, r.Tiles[1].BorderKind);
+            Assert.Equal(RuneBorderKind.BlueInscribed, r.Tiles[5].BorderKind);
+            Assert.All(r.Tiles.Where((_, c) => c != 1 && c != 5), t => Assert.Equal(RuneBorderKind.Plain, t.BorderKind));
+        });
+        Assert.Equal(RowVerdict.CarefulAmber, advice.Rows[0].Verdict);
+        Assert.Contains("Power: Vision", advice.Rows[0].Text);
+        Assert.Equal(RowVerdict.AvoidRed, advice.Rows[1].Verdict);
+        Assert.Contains("Volcanic", advice.Rows[1].Text);
+        Assert.Contains("Power: Ward", advice.Rows[1].Text);
+    }
 }

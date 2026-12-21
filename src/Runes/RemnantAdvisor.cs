@@ -55,20 +55,33 @@ public sealed class RemnantAdvisor(RuneCatalog? catalog = null, ILogger<RemnantA
                 if (tile.BorderKind == RuneBorderKind.BlueInscribed && i < names.Length && names[i] is { } name && Tier(name) == RuneTier.Avoid) inscribedAvoid.Add(name);
             var carriedS = carried.Where(n => Tier(n) == RuneTier.CarryS).OrderBy(Rank).ToArray();
             RowVerdict verdict; string text;
-            if (avoid.Length > 0) { verdict = RowVerdict.AvoidRed; text = "DO NOT RUN: " + string.Join(", ", avoid); if (carried.Any(n => Tier(n) == RuneTier.Avoid)) text += " (CARRIES " + string.Join(", ", carried.Where(n => Tier(n) == RuneTier.Avoid)) + ")"; }
+            var powerLabel = carried.Length > 0 ? "Power: " + string.Join(", ", carried) : null;
+            if (avoid.Length > 0)
+            {
+                verdict = RowVerdict.AvoidRed;
+                text = "DO NOT RUN: " + string.Join(", ", avoid);
+                if (carried.Any(n => Tier(n) == RuneTier.Avoid)) text += " (CARRIES " + string.Join(", ", carried.Where(n => Tier(n) == RuneTier.Avoid)) + ")";
+                else if (powerLabel is not null) text += " | " + powerLabel;
+            }
             else if (!complete) { verdict = RowVerdict.CheckRunes; text = "CHECK RUNES" + (s.Length > 0 ? " (S: " + string.Join(", ", s) + ")" : ""); }
             else if (carriedS.Length > 0) { verdict = RowVerdict.CarryS; text = $"CARRY {carriedS[0]} #{Rank(carriedS[0])}"; }
             else if (carried.Any(n => Tier(n) == RuneTier.Careful)) { verdict = RowVerdict.CarefulAmber; text = "CARRIES " + string.Join(", ", carried.Where(n => Tier(n) == RuneTier.Careful)); }
+            else if (powerLabel is not null)
+            {
+                if (careful.Length > 0) { verdict = RowVerdict.CarefulAmber; text = "Careful: " + string.Join(", ", careful) + " | " + powerLabel; }
+                else if (s.Length > 0) { verdict = RowVerdict.Safe; text = powerLabel + " | S: " + string.Join(", ", s); }
+                else { verdict = RowVerdict.Safe; text = powerLabel; }
+            }
             else if (s.Length > 0) { verdict = RowVerdict.HasCarryS; text = "S: " + string.Join(", ", s) + (scan.GoldConfidence == GoldDetectionConfidence.Uncertain || !options.ExperimentalGoldBorderDetection ? " (carry ?)" : ""); }
             else if (careful.Length > 0) { verdict = RowVerdict.CarefulAmber; text = "Careful: " + string.Join(", ", careful); }
             else if (!complete) { verdict = RowVerdict.CheckRunes; text = "CHECK RUNES"; }
             else { verdict = RowVerdict.Safe; text = ""; }
-            advice.Add(new(scan.RowIndex, verdict, text, Array.AsReadOnly(known), Array.AsReadOnly(s), Array.AsReadOnly(carried), complete, fromRecipe, carriedS.Length > 0 ? Rank(carriedS[0]) : s.Length > 0 ? Rank(s[0]) : null));
+            advice.Add(new(scan.RowIndex, verdict, text, Array.AsReadOnly(known), Array.AsReadOnly(s), Array.AsReadOnly(carried), complete, fromRecipe, carriedS.Length > 0 ? Rank(carriedS[0]) : carried.Length == 0 && s.Length > 0 ? Rank(s[0]) : null));
         }
         var detected = advice.Where(a => a.Runes.Count > 0 || snapshot.RowRunes!.Any(r => r.RowIndex == a.RowIndex && r.Tiles.Count > 0)).ToArray();
         var warningRunes = inscribedAvoid.Count > 0 ? inscribedAvoid : detected.Length > 0 && detected.All(a => a.Verdict == RowVerdict.AvoidRed) ? detected.SelectMany(a => a.Runes.Where(n => tiers[n] == RuneTier.Avoid)).ToHashSet() : [];
         var best = advice.Where(a => a.FullyRead && a.Verdict != RowVerdict.AvoidRed && a.Verdict != RowVerdict.CheckRunes)
-            .OrderBy(a => a.Verdict == RowVerdict.CarryS ? 0 : a.CarrySRunes.Count > 0 ? 1 : 2).ThenBy(a => a.CarryRank ?? int.MaxValue)
+            .OrderBy(a => a.Verdict == RowVerdict.CarryS ? 0 : a.Verdict == RowVerdict.HasCarryS ? 1 : 2).ThenBy(a => a.CarryRank ?? int.MaxValue)
             .ThenByDescending(a => chaosPrices?.GetValueOrDefault(a.RowIndex) ?? 0).ThenBy(a => a.RowIndex).FirstOrDefault();
         return new(advice.AsReadOnly(), warningRunes.Count > 0 ? "DO NOT RUN THIS REMNANT: " + string.Join(", ", warningRunes.Order()) : null, best?.RowIndex);
     }
