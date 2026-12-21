@@ -100,4 +100,84 @@ public class RemnantAdvisorRulesTests
         Assert.Equal(RowVerdict.CheckRunes, result.Rows[0].Verdict);
         Assert.Null(Evaluate(Row(0, ["Toxic"]), Row(1, [null])).RemnantWarning);
     }
+    [Fact]
+    public void DropOnlyBeatsCarrySAtOneDivineOrHigherAndAvoidNeverWins()
+    {
+        var advisor = new RemnantAdvisor();
+        var options = new AdvisorOptions();
+        var snapshot = new LeagueWindowSnapshot(["1x Expensive Drop", "1x Cheap Carry", "1x Brick Drop"], DateTimeOffset.UtcNow, RowRunes:
+        [
+            Row(0, ["Fire", "Vision"], 0),
+            Row(1, ["Opulent", "Fire"], 0),
+            Row(2, ["Volcanic", "Fire"], 0)
+        ]);
+        // Below 1 Div (149c vs 150c Div): Opulent carry wins!
+        var below = advisor.Evaluate(snapshot, options, new Dictionary<int, decimal> { [0] = 149m, [1] = 2m, [2] = 500m }, divineChaosValue: 150m);
+        Assert.Equal(RemnantAction.RunBest, below.Action);
+        Assert.Equal(1, below.BestPickRowIndex);
+        Assert.Contains("CARRY Opulent", below.ActionBanner);
+        // At 1 Div (150c vs 150c Div): Safe 1d drop beats Opulent carry; 500c Avoid row still ignored!
+        var atDiv = advisor.Evaluate(snapshot, options, new Dictionary<int, decimal> { [0] = 150m, [1] = 2m, [2] = 500m }, divineChaosValue: 150m);
+        Assert.Equal(RemnantAction.RunBest, atDiv.Action);
+        Assert.Equal(0, atDiv.BestPickRowIndex);
+        Assert.Contains("1x Expensive Drop (1d)", atDiv.ActionBanner);
+    }
+    [Fact]
+    public void GarbagePromptsRerollOnceThenEvaluatesRerolledRemnantIntoRunOrIgnore()
+    {
+        var advisor = new RemnantAdvisor();
+        var tracker = new RemnantRerollTracker();
+        var options = new AdvisorOptions();
+        var t0 = DateTimeOffset.UtcNow;
+        var garbage1 = new LeagueWindowSnapshot(["1x Cheap A", "1x Cheap B"], t0, RowRunes:
+        [
+            new(0, [Tile("Fire", gold: true), Tile("Tidal", blue: true)], GoldDetectionConfidence.Confirmed),
+            new(1, [Tile("Ward", gold: true), Tile("Tidal", blue: true)], GoldDetectionConfidence.Confirmed)
+        ]);
+        var prices = new Dictionary<int, decimal> { [0] = 20m, [1] = 10m };
+        // 1st click: garbage -> REROLL (Liquid Verisium)
+        var first = tracker.Evaluate(advisor, garbage1, options, prices, 150m, t0);
+        Assert.Equal(RemnantAction.RerollLiquidVerisium, first.Action);
+        Assert.Null(first.BestPickRowIndex);
+        // Re-opening the same un-rerolled Remnant still recommends REROLL
+        var same = tracker.Evaluate(advisor, garbage1, options, prices, 150m, t0.AddSeconds(4));
+        Assert.Equal(RemnantAction.RerollLiquidVerisium, same.Action);
+        // Transient cursor occlusion does not wipe pending reroll state
+        var occluded = new LeagueWindowSnapshot(["1x Cheap A"], t0.AddSeconds(6), RowRunes:
+        [
+            new(0, [Tile(null)], GoldDetectionConfidence.None)
+        ]);
+        Assert.Equal(RemnantAction.CheckRunes, tracker.Evaluate(advisor, occluded, options, prices, 150m, t0.AddSeconds(6)).Action);
+        // After Liquid Verisium reroll into STILL garbage -> IGNORE / SKIP
+        var garbage2 = new LeagueWindowSnapshot(["1x Cheap C", "1x Cheap D"], t0.AddSeconds(8), RowRunes:
+        [
+            new(0, [Tile("Cold", gold: true), Tile("Tidal", blue: true)], GoldDetectionConfidence.Confirmed),
+            new(1, [Tile("Life", gold: true), Tile("Tidal", blue: true)], GoldDetectionConfidence.Confirmed)
+        ]);
+        var stillBad = tracker.Evaluate(advisor, garbage2, options, prices, 150m, t0.AddSeconds(8));
+        Assert.Equal(RemnantAction.IgnoreRemnant, stillBad.Action);
+        Assert.Null(stillBad.BestPickRowIndex);
+        // Staying on rerolled Remnant stays IGNORE
+        Assert.Equal(RemnantAction.IgnoreRemnant, tracker.Evaluate(advisor, garbage2, options, prices, 150m, t0.AddSeconds(10)).Action);
+        // Moving to a 3rd distinct Remnant resets to fresh REROLL, then rerolling into Opulent -> RUN IT!
+        var nextRemnant = new LeagueWindowSnapshot(["1x Cheap E"], t0.AddSeconds(15), RowRunes:
+        [
+            new(0, [Tile("Vision", gold: true), Tile("Tidal", blue: true)], GoldDetectionConfidence.Confirmed)
+        ]);
+        Assert.Equal(RemnantAction.RerollLiquidVerisium, tracker.Evaluate(advisor, nextRemnant, options, prices, 150m, t0.AddSeconds(15)).Action);
+        var rerolledGood = new LeagueWindowSnapshot(["1x Cheap F"], t0.AddSeconds(20), RowRunes:
+        [
+            new(0, [Tile("Opulent", gold: true), Tile("Tidal", blue: true)], GoldDetectionConfidence.Confirmed)
+        ]);
+        var good = tracker.Evaluate(advisor, rerolledGood, options, prices, 150m, t0.AddSeconds(20));
+        Assert.Equal(RemnantAction.RunBest, good.Action);
+        Assert.Equal(0, good.BestPickRowIndex);
+        Assert.Contains("REROLLED -> RUN IT", good.ActionBanner);
+        // Inscribed Avoid immediately says IGNORE (never waste Liquid Verisium)
+        var inscribedAvoid = new LeagueWindowSnapshot(["1x Anything"], t0, RowRunes:
+        [
+            new(0, [Tile("Fire", gold: true), Tile("Volcanic", blue: true)], GoldDetectionConfidence.Confirmed)
+        ]);
+        Assert.Equal(RemnantAction.IgnoreRemnant, advisor.Evaluate(inscribedAvoid, options, prices, 150m).Action);
+    }
 }

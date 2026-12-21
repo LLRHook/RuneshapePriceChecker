@@ -82,6 +82,8 @@ public sealed class LeaguePricingWorker(
     private AppOptions? _lastRenderedAppOptions;
     private double _lastOcrDurationMs;
     private bool _poe2WasRunning; // tracks whether PoE2 was ever seen running
+    private readonly RemnantAdvisor _remnantAdvisor = new();
+    private readonly RemnantRerollTracker _rerollTracker = new();
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -404,7 +406,7 @@ public sealed class LeaguePricingWorker(
                     m.DebugOverlayActive = ocrOptions.CurrentValue.DebugOverlay;
                 logger.LogTrace("Worker: calling Render");
                 var displayOptions = advisorOptions?.CurrentValue ?? new AdvisorOptions();
-                var advice = new RemnantAdvisor().Evaluate(snapshot, displayOptions, chaosPricesByRowIndex);
+                var advice = _rerollTracker.Evaluate(_remnantAdvisor, snapshot, displayOptions, chaosPricesByRowIndex, pricingCache.DivineOrbChaosValue);
                 if (!overlayRenderer.TryRender(snapshot, prices, advice, displayOptions))
                     continue;
                 _lastSnapshotHash = snapshotHash;

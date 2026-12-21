@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Extensions.Logging;
 using RuneshapePriceChecker.Configuration;
 using RuneshapePriceChecker.Contracts;
@@ -6,14 +7,17 @@ using RuneshapePriceChecker.Pricing;
 namespace RuneshapePriceChecker.Runes;
 
 public enum RowVerdict { AvoidRed, CarryS, HasCarryS, CarefulAmber, CheckRunes, Safe }
+public enum RemnantAction { RunBest, RerollLiquidVerisium, IgnoreRemnant, CheckRunes }
 public sealed record RowRuneAdvice(int RowIndex, RowVerdict Verdict, string Text, IReadOnlyList<string> Runes,
     IReadOnlyList<string> CarrySRunes, IReadOnlyList<string> CarriedRunes, bool FullyRead, bool FromRecipe, int? CarryRank);
-public sealed record RemnantAdvice(IReadOnlyList<RowRuneAdvice> Rows, string? RemnantWarning, int? BestPickRowIndex);
+public sealed record RemnantAdvice(IReadOnlyList<RowRuneAdvice> Rows, string? RemnantWarning, int? BestPickRowIndex,
+    RemnantAction Action = RemnantAction.RunBest, string? ActionBanner = null);
 
 public sealed class RemnantAdvisor(RuneCatalog? catalog = null, ILogger<RemnantAdvisor>? logger = null)
 {
     private readonly RuneCatalog _catalog = catalog ?? RuneCatalog.Default;
-    public RemnantAdvice Evaluate(LeagueWindowSnapshot snapshot, AdvisorOptions options, IReadOnlyDictionary<int, decimal>? chaosPrices = null)
+    public RemnantAdvice Evaluate(LeagueWindowSnapshot snapshot, AdvisorOptions options, IReadOnlyDictionary<int, decimal>? chaosPrices = null,
+        decimal? divineChaosValue = null, bool alreadyRerolled = false)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(options);
@@ -80,9 +84,152 @@ public sealed class RemnantAdvisor(RuneCatalog? catalog = null, ILogger<RemnantA
         }
         var detected = advice.Where(a => a.Runes.Count > 0 || snapshot.RowRunes!.Any(r => r.RowIndex == a.RowIndex && r.Tiles.Count > 0)).ToArray();
         var warningRunes = inscribedAvoid.Count > 0 ? inscribedAvoid : detected.Length > 0 && detected.All(a => a.Verdict == RowVerdict.AvoidRed) ? detected.SelectMany(a => a.Runes.Where(n => tiers[n] == RuneTier.Avoid)).ToHashSet() : [];
-        var best = advice.Where(a => a.FullyRead && a.Verdict != RowVerdict.AvoidRed && a.Verdict != RowVerdict.CheckRunes)
-            .OrderBy(a => a.Verdict == RowVerdict.CarryS ? 0 : a.Verdict == RowVerdict.HasCarryS ? 1 : 2).ThenBy(a => a.CarryRank ?? int.MaxValue)
-            .ThenByDescending(a => chaosPrices?.GetValueOrDefault(a.RowIndex) ?? 0).ThenBy(a => a.RowIndex).FirstOrDefault();
-        return new(advice.AsReadOnly(), warningRunes.Count > 0 ? "DO NOT RUN THIS REMNANT: " + string.Join(", ", warningRunes.Order()) : null, best?.RowIndex);
+        var remnantWarning = warningRunes.Count > 0 ? "DO NOT RUN THIS REMNANT: " + string.Join(", ", warningRunes.Order()) : null;
+
+        var divRate = divineChaosValue is > 0m ? divineChaosValue.Value : 0m;
+        decimal ChaosOf(RowRuneAdvice a) => chaosPrices?.GetValueOrDefault(a.RowIndex) ?? 0m;
+        bool IsOneDivOrMore(RowRuneAdvice a) => divRate > 0m && ChaosOf(a) >= divRate;
+        string RewardLabel(RowRuneAdvice a) => a.RowIndex >= 0 && a.RowIndex < snapshot.ItemNames.Count && !string.IsNullOrWhiteSpace(snapshot.ItemNames[a.RowIndex]) ? snapshot.ItemNames[a.RowIndex] : $"Row {a.RowIndex + 1}";
+
+        var runnable = advice.Where(a => a.FullyRead && a.Verdict != RowVerdict.AvoidRed && a.Verdict != RowVerdict.CheckRunes).ToArray();
+        // Decision hierarchy: >= 1 Div runnable drop beats rune carry; otherwise S-tier carry wins; otherwise garbage (reroll once, then ignore).
+        var bestDiv = runnable.Where(IsOneDivOrMore)
+            .OrderByDescending(ChaosOf)
+            .ThenBy(a => a.Verdict == RowVerdict.CarryS ? 0 : a.Verdict == RowVerdict.HasCarryS ? 1 : 2)
+            .ThenBy(a => a.CarryRank ?? int.MaxValue)
+            .ThenBy(a => a.RowIndex).FirstOrDefault();
+        var bestCarry = runnable.Where(a => a.Verdict is RowVerdict.CarryS or RowVerdict.HasCarryS)
+            .OrderBy(a => a.Verdict == RowVerdict.CarryS ? 0 : 1)
+            .ThenBy(a => a.CarryRank ?? int.MaxValue)
+            .ThenByDescending(ChaosOf)
+            .ThenBy(a => a.RowIndex).FirstOrDefault();
+
+        RowRuneAdvice? best = null;
+        var action = RemnantAction.RunBest;
+        string? actionBanner = null;
+        var runPrefix = alreadyRerolled ? "REROLLED -> RUN IT: " : "RUN IT: ";
+
+        if (bestDiv is not null)
+        {
+            best = bestDiv;
+            var divs = Math.Floor(ChaosOf(bestDiv) / divRate * 10m) / 10m;
+            var divText = divs.ToString("0.#", CultureInfo.InvariantCulture) + "d";
+            var extra = bestDiv.Verdict == RowVerdict.CarryS ? $" + {bestDiv.Text}" : bestDiv.Verdict == RowVerdict.CarefulAmber ? " (! Careful)" : "";
+            actionBanner = $"{runPrefix}PICK {RewardLabel(bestDiv)} ({divText}){extra}";
+        }
+        else if (bestCarry is not null)
+        {
+            best = bestCarry;
+            var detail = bestCarry.Verdict == RowVerdict.CarryS ? bestCarry.Text : bestCarry.Text + " (check gold)";
+            actionBanner = $"{runPrefix}PICK {RewardLabel(bestCarry)} — {detail}";
+        }
+        else if (detected.Length > 0)
+        {
+            if (advice.Any(a => a.Verdict == RowVerdict.CheckRunes))
+            {
+                action = RemnantAction.CheckRunes;
+                actionBanner = "CHECK RUNES — Unreadable tile (move cursor off runes)";
+            }
+            else if (inscribedAvoid.Count > 0)
+            {
+                action = RemnantAction.IgnoreRemnant;
+                actionBanner = "IGNORE / SKIP REMNANT — Inscribed Avoid: " + string.Join(", ", inscribedAvoid.Order());
+            }
+            else if (alreadyRerolled)
+            {
+                action = RemnantAction.IgnoreRemnant;
+                actionBanner = detected.All(a => a.Verdict == RowVerdict.AvoidRed)
+                    ? "IGNORE / SKIP REMNANT — Reroll still all Avoid"
+                    : "IGNORE / SKIP REMNANT — Reroll still garbage (no 1d+ / no S-carry)";
+            }
+            else
+            {
+                action = RemnantAction.RerollLiquidVerisium;
+                actionBanner = detected.All(a => a.Verdict == RowVerdict.AvoidRed)
+                    ? "REROLL (Liquid Verisium) — All rows Avoid"
+                    : "REROLL (Liquid Verisium) — Garbage (no 1d+ / no S-carry)";
+            }
+        }
+
+        return new(advice.AsReadOnly(), remnantWarning, best?.RowIndex, action, actionBanner);
+    }
+}
+
+/// <summary>Tracks Liquid Verisium rerolls across clicks on the same Remnant so garbage prompts reroll once, then run or ignore.</summary>
+public sealed class RemnantRerollTracker
+{
+    private static readonly TimeSpan RerollWindow = TimeSpan.FromSeconds(45);
+    private string? _remnantSignature;
+    private string? _pendingRerollRows;
+    private string? _rerolledRows;
+    private DateTimeOffset _updatedAt;
+
+    public RemnantAdvice Evaluate(RemnantAdvisor advisor, LeagueWindowSnapshot snapshot, AdvisorOptions options,
+        IReadOnlyDictionary<int, decimal>? chaosPrices = null, decimal? divineChaosValue = null, DateTimeOffset? now = null)
+    {
+        ArgumentNullException.ThrowIfNull(advisor);
+        ArgumentNullException.ThrowIfNull(snapshot);
+        ArgumentNullException.ThrowIfNull(options);
+        var time = now ?? DateTimeOffset.UtcNow;
+        var rowRunes = snapshot.RowRunes;
+        if (!options.Enabled || rowRunes is null || rowRunes.Count == 0)
+            return advisor.Evaluate(snapshot, options, chaosPrices, divineChaosValue, false);
+
+        var (sig, rowsSig) = BuildSignatures(rowRunes);
+        if (string.IsNullOrEmpty(rowsSig))
+            return advisor.Evaluate(snapshot, options, chaosPrices, divineChaosValue, false);
+        // Never wipe reroll memory on a cursor-occluded or partially unread frame.
+        if (rowRunes.Any(r => r.Tiles.Count > 0 && r.Tiles.Any(t => t.MatchKind != RuneMatchKind.Recognized || t.RuneName is null)))
+            return advisor.Evaluate(snapshot, options, chaosPrices, divineChaosValue, false);
+
+        var expired = _remnantSignature is null || !string.Equals(_remnantSignature, sig, StringComparison.Ordinal) || (time - _updatedAt) > RerollWindow;
+        if (expired)
+        {
+            _remnantSignature = sig;
+            _pendingRerollRows = null;
+            _rerolledRows = null;
+        }
+
+        var alreadyRerolled = false;
+        if (_rerolledRows is not null)
+        {
+            if (string.Equals(_rerolledRows, rowsSig, StringComparison.Ordinal))
+            {
+                alreadyRerolled = true;
+            }
+            else
+            {
+                // A 3rd distinct row set after seeing the reroll means a new Remnant.
+                _pendingRerollRows = null;
+                _rerolledRows = null;
+            }
+        }
+        else if (_pendingRerollRows is not null && !string.Equals(_pendingRerollRows, rowsSig, StringComparison.Ordinal))
+        {
+            // Same Remnant signature with newly rolled runes -> Liquid Verisium reroll detected!
+            alreadyRerolled = true;
+            _rerolledRows = rowsSig;
+            _pendingRerollRows = null;
+        }
+
+        var advice = advisor.Evaluate(snapshot, options, chaosPrices, divineChaosValue, alreadyRerolled);
+        if (advice.Action != RemnantAction.CheckRunes)
+        {
+            _updatedAt = time;
+            if (!alreadyRerolled && advice.Action == RemnantAction.RerollLiquidVerisium)
+                _pendingRerollRows = rowsSig;
+            else if (!alreadyRerolled && advice.Action == RemnantAction.RunBest)
+                _pendingRerollRows = null;
+        }
+        return advice;
+    }
+
+    private static (string RemnantSig, string RowsSig) BuildSignatures(IReadOnlyList<RowRuneScanResult> rows)
+    {
+        var inscribed = rows.SelectMany(r => r.Tiles).Where(t => t.BorderKind == RuneBorderKind.BlueInscribed && t.RuneName is not null)
+            .Select(t => t.RuneName!).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(n => n, StringComparer.OrdinalIgnoreCase);
+        var remnantSig = string.Join(",", inscribed);
+        var rowsSig = string.Join(";", rows.Select(r => string.Join(",", r.Tiles.Select(t => t.RuneName ?? "?"))));
+        return (remnantSig, rowsSig);
     }
 }

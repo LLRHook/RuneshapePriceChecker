@@ -151,7 +151,7 @@ public sealed class PricingOverlayRenderer(
             var scaleFactor = ComputeOverlayScale(windowResolutionProvider, currentOcrOptions.OverlayScale);
             logger.LogTrace("PriceOverlay: SafeShow region={X},{Y} {W}x{H} scale={Scale}",
                 captureRegion.X, captureRegion.Y, captureRegion.Width, captureRegion.Height, scaleFactor);
-            overlay.SafeShow(captureRegion, entries, scaleFactor, BuildBanner(advice, advisor));
+            overlay.SafeShow(captureRegion, entries, scaleFactor, BuildBanner(advice, advisor), BuildBannerBadge(advice, advisor));
             _lastContentHash = hash;
             _lastRenderedRegion = captureRegion;
             _lastPricingOptions = currentPricingOptions;
@@ -479,7 +479,27 @@ public sealed class PricingOverlayRenderer(
     }
     internal static bool ShouldDisplay(AppOptions app, AdvisorOptions? advisor) => !app.AllOverlaysDisabled && (app.PricingOverlay || advisor?.Enabled == true);
     internal sealed record AdvisorBadge(string Text, Color Fill, Color Border, Color Foreground, bool StrikePrice = false, string? Suffix = null);
-    internal static string? BuildBanner(RemnantAdvice? advice, AdvisorOptions? options) => options is { Enabled: true, ShowRemnantBanner: true } && advice?.RemnantWarning is { } warning ? "!!! " + warning + " !!!" : null;
+    internal static string? BuildBanner(RemnantAdvice? advice, AdvisorOptions? options) =>
+        options is { Enabled: true, ShowRemnantBanner: true }
+            ? advice?.ActionBanner ?? (advice?.RemnantWarning is { } warning ? "!!! " + warning + " !!!" : null)
+            : null;
+    internal static AdvisorBadge? BuildBannerBadge(RemnantAdvice? advice, AdvisorOptions? options)
+    {
+        if (options is not { Enabled: true, ShowRemnantBanner: true } || advice is null) return null;
+        if (advice.ActionBanner is { } text)
+        {
+            return advice.Action switch
+            {
+                RemnantAction.RunBest => new(text, Color.FromArgb(20, 83, 45), Color.FromArgb(250, 204, 21), Color.FromArgb(250, 204, 21)),
+                RemnantAction.RerollLiquidVerisium => new(text, Color.FromArgb(107, 33, 168), Color.FromArgb(216, 180, 254), Color.White),
+                RemnantAction.IgnoreRemnant => new(text, Color.FromArgb(185, 28, 28), Color.FromArgb(255, 92, 92), Color.White),
+                _ => new(text, Color.FromArgb(55, 65, 81), Color.FromArgb(156, 163, 175), Color.LightGray)
+            };
+        }
+        return advice.RemnantWarning is { } warning
+            ? new("!!! " + warning + " !!!", Color.FromArgb(185, 28, 28), Color.FromArgb(255, 92, 92), Color.White)
+            : null;
+    }
     internal static AdvisorBadge? BuildBadge(RowRuneAdvice? row, bool best, AdvisorOptions? options)
     {
         if (row is null || options?.Enabled != true) return null;
@@ -489,7 +509,7 @@ public sealed class PricingOverlayRenderer(
             RowVerdict.AvoidRed when options.ShowAvoidWarnings => new("X " + row.Text, Color.FromArgb(185,28,28), Color.FromArgb(255,92,92), Color.White, true, row.CarrySRunes.Count > 0 ? " | S: " + string.Join(", ", row.CarrySRunes) : null),
             RowVerdict.CarryS when options.ShowCarryBadges => new(prefix + row.Text, Color.FromArgb(20,83,45), Color.FromArgb(250,204,21), Color.FromArgb(250,204,21)),
             RowVerdict.HasCarryS when options.ShowCarryBadges => new(prefix + row.Text, Color.FromArgb(15,61,46), Color.FromArgb(74,222,128), Color.White),
-            RowVerdict.CarefulAmber when options.ShowCarefulNotes => new("! " + row.Text, Color.FromArgb(120,53,15), Color.FromArgb(245,158,11), Color.White),
+            RowVerdict.CarefulAmber when options.ShowCarefulNotes => new("! " + row.Text + (best && options.ShowBestPick ? " | * PICK" : ""), Color.FromArgb(120,53,15), best && options.ShowBestPick ? Color.Gold : Color.FromArgb(245,158,11), Color.White),
             RowVerdict.CheckRunes => new("? " + row.Text, Color.FromArgb(55,65,81), Color.FromArgb(156,163,175), Color.LightGray),
             RowVerdict.Safe when best && options.ShowBestPick => new(string.IsNullOrEmpty(row.Text) ? "* BEST" : "* BEST | " + row.Text, Color.FromArgb(75,55,10), Color.Gold, Color.Gold),
             RowVerdict.Safe when !string.IsNullOrEmpty(row.Text) && options.ShowCarryBadges => new(row.Text, Color.FromArgb(30,41,59), Color.FromArgb(148,163,184), Color.White),
@@ -518,6 +538,7 @@ public sealed class PricingOverlayRenderer(
         private IReadOnlyList<OverlayRowEntry> _entries = [];
         private volatile bool _isHidden = true;
         private string? _banner;
+        private AdvisorBadge? _bannerBadge;
         private int _rowOffset;
         private float _pillX;
         private static ILogger? _formLogger;
@@ -565,7 +586,7 @@ public sealed class PricingOverlayRenderer(
             }
         }
 
-        public void SafeShow(OcrCaptureRegion captureRegion, IReadOnlyList<OverlayRowEntry> entries, float scaleFactor = 1f, string? banner = null)
+        public void SafeShow(OcrCaptureRegion captureRegion, IReadOnlyList<OverlayRowEntry> entries, float scaleFactor = 1f, string? banner = null, AdvisorBadge? bannerBadge = null)
         {
             if (IsDisposed)
             {
@@ -577,7 +598,7 @@ public sealed class PricingOverlayRenderer(
             {
                 _formLogger?.LogTrace("PriceOverlayForm: SafeShow marshalling to UI thread ({Count} entries)", entries.Count);
                 _isHidden = false;
-                _ = BeginInvoke(new Action<OcrCaptureRegion, IReadOnlyList<OverlayRowEntry>, float, string?>(SafeShow), captureRegion, entries, scaleFactor, banner);
+                _ = BeginInvoke(new Action<OcrCaptureRegion, IReadOnlyList<OverlayRowEntry>, float, string?, AdvisorBadge?>(SafeShow), captureRegion, entries, scaleFactor, banner, bannerBadge);
                 return;
             }
 
@@ -591,15 +612,17 @@ public sealed class PricingOverlayRenderer(
             ApplyScaleFactor(scaleFactor);
 
             _banner = banner;
+            _bannerBadge = bannerBadge;
+            var bannerText = bannerBadge?.Text ?? banner;
             using var graphics = CreateGraphics();
             float Measure(string text) => graphics.MeasureString(text, _font, PointF.Empty, StringFormat.GenericTypographic).Width;
             _pillX = Math.Max(BaseOverlayWidth * scaleFactor, entries.Select(e => e.Segments.Sum(s => Measure(s.Text)) + 16 * scaleFactor).DefaultIfEmpty(0).Max());
             var pillWidth = entries.Select(e => e.Badge is { } b ? Measure(b.Text + b.Suffix) + 20 * scaleFactor : 0).DefaultIfEmpty(0).Max();
-            var hasAdvisor = entries.Any(e => e.Badge is not null) || banner is not null;
-            var width = hasAdvisor ? (int)Math.Ceiling(Math.Max(_pillX + pillWidth, banner is null ? 0 : Measure(banner) + 20 * scaleFactor)) : (int)Math.Round(BaseOverlayWidth * scaleFactor);
+            var hasAdvisor = entries.Any(e => e.Badge is not null) || bannerText is not null;
+            var width = hasAdvisor ? (int)Math.Ceiling(Math.Max(_pillX + pillWidth, bannerText is null ? 0 : Measure(bannerText) + 24 * scaleFactor)) : (int)Math.Round(BaseOverlayWidth * scaleFactor);
             var x = captureRegion.X + captureRegion.Width + 5;
             var screenTop = Screen.FromPoint(new Point(x, captureRegion.Y)).Bounds.Top;
-            var bannerHeight = banner is null ? 0 : (int)Math.Ceiling(_font.GetHeight(graphics) + 12 * scaleFactor);
+            var bannerHeight = bannerText is null ? 0 : (int)Math.Ceiling(_font.GetHeight(graphics) + 12 * scaleFactor);
             Bounds = ComputeOverlayBounds(captureRegion, width, bannerHeight, screenTop);
             var y = Bounds.Y;
             _rowOffset = captureRegion.Y - y;
@@ -703,7 +726,8 @@ public sealed class PricingOverlayRenderer(
                     e.Graphics.DrawString(suffix, _font, muted, x + 8 * _scaleFactor + offset, y + 4 * _scaleFactor, StringFormat.GenericTypographic);
                 }
             }
-            if (_banner is { } banner) Pill(new(banner, Color.FromArgb(185,28,28), Color.FromArgb(255,92,92), Color.White), 2, 0);
+            if (_bannerBadge is { } bannerBadge) Pill(bannerBadge, 2, 0);
+            else if (_banner is { } banner) Pill(new(banner, Color.FromArgb(185,28,28), Color.FromArgb(255,92,92), Color.White), 2, 0);
             foreach (var entry in entries)
             {
                 var y = Math.Max(0, _rowOffset + entry.RowY + ((entry.RowHeight - (int)_font.GetHeight(e.Graphics)) / 2));

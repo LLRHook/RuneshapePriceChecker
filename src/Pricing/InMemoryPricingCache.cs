@@ -32,6 +32,7 @@ public sealed class InMemoryPricingCache(
     public bool IsReady => _ready && string.Equals(_loadedLeague, pricingOptions.CurrentValue.League, StringComparison.OrdinalIgnoreCase);
     public string? ActivePricingSource => IsReady ? _activePricingSource : null;
     public long Revision => Interlocked.Read(ref _revision);
+    public decimal DivineOrbChaosValue => _divineOrbChaosValue;
 
     public void SetOcrLanguage(string language)
     {
